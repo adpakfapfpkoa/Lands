@@ -1,0 +1,146 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Tue, 29 Dec 2026 16:38:20 +0000
+Subject: [PATCH] Lands - Share data of single value chunk sections
+
+
+diff --git a/net/minecraft/world/level/chunk/LevelChunkSection.java b/net/minecraft/world/level/chunk/LevelChunkSection.java
+index 359f3532bb83f8e34c12414134686c3d25b4dd5c..0189fa0d39d30135a9fabfdc10c4cb0867993221 100644
+--- a/net/minecraft/world/level/chunk/LevelChunkSection.java
++++ b/net/minecraft/world/level/chunk/LevelChunkSection.java
+@@ -28,7 +28,17 @@ public class LevelChunkSection implements ca.spottedleaf.moonrise.patches.block_
+     private boolean isClient;
+     private static final short CLIENT_FORCED_SPECIAL_COLLIDING_BLOCKS = (short)9999;
+     private short specialCollidingBlocks;
+-    private final ca.spottedleaf.moonrise.common.list.ShortList tickingBlocks = new ca.spottedleaf.moonrise.common.list.ShortList();
++    // Lands start - lazily allocate ticking block list
++    private static final ca.spottedleaf.moonrise.common.list.ShortList NO_TICKING_BLOCKS = new ca.spottedleaf.moonrise.common.list.ShortList(); // must not be modified
++    private ca.spottedleaf.moonrise.common.list.@org.jspecify.annotations.Nullable ShortList tickingBlocks;
++
++    private ca.spottedleaf.moonrise.common.list.ShortList getOrCreateTickingBlocks() {
++        if (this.tickingBlocks == null) {
++            this.tickingBlocks = new ca.spottedleaf.moonrise.common.list.ShortList();
++        }
++        return this.tickingBlocks;
++    }
++    // Lands end - lazily allocate ticking block list
+ 
+     @Override
+     public final boolean moonrise$hasSpecialCollidingBlocks() {
+@@ -37,7 +47,8 @@ public class LevelChunkSection implements ca.spottedleaf.moonrise.patches.block_
+ 
+     @Override
+     public final ca.spottedleaf.moonrise.common.list.ShortList moonrise$getTickingBlockList() {
+-        return this.tickingBlocks;
++        final ca.spottedleaf.moonrise.common.list.ShortList tickingBlocks = this.tickingBlocks; // Lands - lazily allocate ticking block list
++        return tickingBlocks == null ? NO_TICKING_BLOCKS : tickingBlocks; // Lands - lazily allocate ticking block list
+     }
+     // Paper end - block counting
+ 
+@@ -114,7 +125,7 @@ public class LevelChunkSection implements ca.spottedleaf.moonrise.patches.block_
+         final boolean oldTicking = oldState.isRandomlyTicking();
+         final boolean newTicking = newState.isRandomlyTicking();
+         if (oldTicking != newTicking) {
+-            final ca.spottedleaf.moonrise.common.list.ShortList tickingBlocks = this.tickingBlocks;
++            final ca.spottedleaf.moonrise.common.list.ShortList tickingBlocks = this.getOrCreateTickingBlocks(); // Lands - lazily allocate ticking block list
+             final short position = (short)(x | (z << 4) | (y << (4+4)));
+ 
+             if (oldTicking) {
+@@ -197,7 +208,7 @@ public class LevelChunkSection implements ca.spottedleaf.moonrise.patches.block_
+         this.tickingBlockCount = (short)0;
+         this.tickingFluidCount = (short)0;
+         this.specialCollidingBlocks = (short)0;
+-        this.tickingBlocks.clear();
++        if (this.tickingBlocks != null) this.tickingBlocks.clear(); // Lands - lazily allocate ticking block list
+ 
+         if (this.maybeHas((final BlockState state) -> !state.isAir())) {
+             final PalettedContainer.Data<BlockState> data = this.states.data;
+@@ -231,7 +242,7 @@ public class LevelChunkSection implements ca.spottedleaf.moonrise.patches.block_
+                     this.tickingBlockCount += (short) paletteCount;
+                     final short[] raw = coordinates.elements();
+ 
+-                    final ca.spottedleaf.moonrise.common.list.ShortList tickingBlocks = this.tickingBlocks;
++                    final ca.spottedleaf.moonrise.common.list.ShortList tickingBlocks = this.getOrCreateTickingBlocks(); // Lands - lazily allocate ticking block list
+ 
+                     tickingBlocks.setMinCapacity(paletteCount + tickingBlocks.size()); // Lands - size by the actual count, not the backing array
+ 
+diff --git a/net/minecraft/world/level/chunk/PalettedContainer.java b/net/minecraft/world/level/chunk/PalettedContainer.java
+index 149648b51bac67d214680f276a8245b8e6636b59..df8a72f6b89eafd0d20d070511544e72b8a73cf3 100644
+--- a/net/minecraft/world/level/chunk/PalettedContainer.java
++++ b/net/minecraft/world/level/chunk/PalettedContainer.java
+@@ -88,7 +88,7 @@ public class PalettedContainer<T> implements PaletteResize<T>, PalettedContainer
+         this.presetValues = presetValues;
+         // Paper end - Anti-Xray - Add preset values
+         this.strategy = strategy;
+-        this.data = new PalettedContainer.Data<>(dataConfiguration, storage, palette);
++        this.data = storage.getBits() == 0 && palette.getSize() == 1 ? strategy.getSingleValueData(palette.valueFor(0)) : new PalettedContainer.Data<>(dataConfiguration, storage, palette); // Lands - share single value palette data
+         // Paper start - Anti-Xray
+         if (presetValues != null
+             && (dataConfiguration instanceof Configuration.Simple simpleFactory && simpleFactory.factory() == Strategy.SINGLE_VALUE_PALETTE_FACTORY
+@@ -147,6 +147,12 @@ public class PalettedContainer<T> implements PaletteResize<T>, PalettedContainer
+         this.presetValues = presetValues;
+         // Paper end - Anti-Xray - Add preset values
+         this.strategy = strategy;
++        // Lands start - share single value palette data
++        if (dataBits == 0) {
++            this.data = strategy.getSingleValueData(initialValue);
++            return;
++        }
++        // Lands end - share single value palette data
+         this.data = this.createOrReuseData(null, dataBits);
+         this.data.palette.idFor(initialValue, this);
+     }
+@@ -297,7 +303,7 @@ public class PalettedContainer<T> implements PaletteResize<T>, PalettedContainer
+ 
+         try {
+             int newBits = buffer.readByte();
+-            PalettedContainer.Data<T> newData = this.createOrReuseData(this.data, newBits);
++            PalettedContainer.Data<T> newData = this.createOrReuseData(newBits == 0 ? null : this.data, newBits); // Lands - share single value palette data; can't read into shared data
+             newData.palette.read(buffer, this.strategy.globalMap());
+             buffer.readFixedSizeLongArray(newData.storage.getRaw());
+             this.data = newData;
+@@ -592,6 +598,7 @@ public class PalettedContainer<T> implements PaletteResize<T>, PalettedContainer
+         }
+ 
+         public PalettedContainer.Data<T> copy() {
++            if (this.storage.getBits() == 0 && this.palette.getSize() == 1) return this; // Lands - share single value palette data
+             return new PalettedContainer.Data<>(this.configuration, this.storage.copy(), this.palette.copy());
+         }
+     }
+diff --git a/net/minecraft/world/level/chunk/Strategy.java b/net/minecraft/world/level/chunk/Strategy.java
+index b95cb23eccaad11c8d4a803be8b77f4511115fff..eec4f93bcd82590bf8ecca67a0ff9d3c82e400dc 100644
+--- a/net/minecraft/world/level/chunk/Strategy.java
++++ b/net/minecraft/world/level/chunk/Strategy.java
+@@ -82,6 +82,32 @@ public abstract class Strategy<T> {
+         };
+     }
+ 
++    // Lands start - share single value palette data
++    // Most sections consist of a single block state and biome. Zero bit data holding a value is never modified in
++    // place, as adding another value always goes through PaletteResize, so all containers can use the same instance.
++    private final java.util.concurrent.ConcurrentHashMap<T, PalettedContainer.Data<T>> singleValueData = new java.util.concurrent.ConcurrentHashMap<>();
++
++    PalettedContainer.Data<T> getSingleValueData(final T value) {
++        PalettedContainer.Data<T> data = this.singleValueData.get(value);
++        if (data == null) {
++            data = this.createSingleValueData(value);
++            final PalettedContainer.Data<T> existing = this.singleValueData.putIfAbsent(value, data);
++            if (existing != null) {
++                data = existing;
++            }
++        }
++        // palettes compare by identity, so we can't use the data of an equal value
++        return data.palette().valueFor(0) == value ? data : this.createSingleValueData(value);
++    }
++
++    private PalettedContainer.Data<T> createSingleValueData(final T value) {
++        final Configuration configuration = this.getConfigurationForBitCount(0);
++        return new PalettedContainer.Data<>(
++            configuration, net.minecraft.util.ZeroBitStorage.of(this.entryCount), configuration.createPalette(this, java.util.List.of(value))
++        );
++    }
++    // Lands end - share single value palette data
++
+     public int entryCount() {
+         return this.entryCount;
+     }
