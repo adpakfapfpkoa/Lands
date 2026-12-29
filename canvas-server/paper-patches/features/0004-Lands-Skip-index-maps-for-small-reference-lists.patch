@@ -1,0 +1,112 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Tue, 29 Dec 2026 16:18:18 +0000
+Subject: [PATCH] Lands - Skip index maps for small reference lists
+
+
+diff --git a/src/main/java/ca/spottedleaf/moonrise/common/list/ReferenceList.java b/src/main/java/ca/spottedleaf/moonrise/common/list/ReferenceList.java
+index dbed418c2715627a69c31e364f702080b0b1ca9a..acbc44ee53de978dd5ae4f2e39de1e4cd4069f74 100644
+--- a/src/main/java/ca/spottedleaf/moonrise/common/list/ReferenceList.java
++++ b/src/main/java/ca/spottedleaf/moonrise/common/list/ReferenceList.java
+@@ -9,7 +9,33 @@ public final class ReferenceList<E> implements Iterable<E> {
+ 
+     private static final Object[] EMPTY_LIST = new Object[0];
+ 
+-    private final Reference2IntOpenHashMap<E> referenceToIndex;
++    // Lands start - no index map for small lists
++    // a linear search is faster and smaller for these, and chunks have several mostly tiny lists each
++    private static final int MAX_LINEAR_SIZE = 8;
++
++    // null until the list grows past MAX_LINEAR_SIZE, always up to date once created
++    private Reference2IntOpenHashMap<E> referenceToIndex;
++
++    private int linearIndexOf(final E obj) {
++        final E[] references = this.references;
++        for (int i = 0, len = Math.min(this.count, references.length); i < len; ++i) {
++            if (references[i] == obj) {
++                return i;
++            }
++        }
++        return Integer.MIN_VALUE;
++    }
++
++    private void createIndex() {
++        final Reference2IntOpenHashMap<E> map = new Reference2IntOpenHashMap<>(MAX_LINEAR_SIZE * 2, 0.8f);
++        map.defaultReturnValue(Integer.MIN_VALUE);
++        for (int i = 0, len = this.count; i < len; ++i) {
++            map.put(this.references[i], i);
++        }
++        this.referenceToIndex = map;
++    }
++    // Lands end - no index map for small lists
++
+     private E[] references;
+     private int count;
+ 
+@@ -19,8 +45,6 @@ public final class ReferenceList<E> implements Iterable<E> {
+ 
+     public ReferenceList(final E[] referenceArray) {
+         this.references = referenceArray;
+-        this.referenceToIndex = new Reference2IntOpenHashMap<>(2, 0.8f);
+-        this.referenceToIndex.defaultReturnValue(Integer.MIN_VALUE);
+     }
+ 
+     private ReferenceList(final E[] references, final int count, final Reference2IntOpenHashMap<E> referenceToIndex) {
+@@ -30,7 +54,7 @@ public final class ReferenceList<E> implements Iterable<E> {
+     }
+ 
+     public ReferenceList<E> copy() {
+-        return new ReferenceList<>(this.references.clone(), this.count, this.referenceToIndex.clone());
++        return new ReferenceList<>(this.references.clone(), this.count, this.referenceToIndex == null ? null : this.referenceToIndex.clone()); // Lands - no index map for small lists
+     }
+ 
+     public int size() {
+@@ -38,11 +62,14 @@ public final class ReferenceList<E> implements Iterable<E> {
+     }
+ 
+     public boolean contains(final E obj) {
+-        return this.referenceToIndex.containsKey(obj);
++        // Lands start - no index map for small lists
++        final Reference2IntOpenHashMap<E> map = this.referenceToIndex;
++        return map == null ? this.linearIndexOf(obj) != Integer.MIN_VALUE : map.containsKey(obj);
++        // Lands end - no index map for small lists
+     }
+ 
+     public boolean remove(final E obj) {
+-        final int index = this.referenceToIndex.removeInt(obj);
++        final int index = this.referenceToIndex == null ? this.linearIndexOf(obj) : this.referenceToIndex.removeInt(obj); // Lands - no index map for small lists
+         if (index == Integer.MIN_VALUE) {
+             return false;
+         }
+@@ -55,7 +82,7 @@ public final class ReferenceList<E> implements Iterable<E> {
+             // Move the element that was at 'endIndex' (the old tail) to 'index'.
+             final E end = (E)this.references[endIndex];
+             // not empty after this call
+-            this.referenceToIndex.put(end, index); // update index
++            if (this.referenceToIndex != null) this.referenceToIndex.put(end, index); // update index // Lands - no index map for small lists
+             this.references[index] = end;
+         }
+         // Null out the slot at 'endIndex'.
+@@ -69,7 +96,12 @@ public final class ReferenceList<E> implements Iterable<E> {
+ 
+     public boolean add(final E obj) {
+         final int count = this.count;
+-        final int currIndex = this.referenceToIndex.putIfAbsent(obj, count);
++        // Lands start - no index map for small lists
++        if (this.referenceToIndex == null && count >= MAX_LINEAR_SIZE) {
++            this.createIndex();
++        }
++        final int currIndex = this.referenceToIndex == null ? this.linearIndexOf(obj) : this.referenceToIndex.putIfAbsent(obj, count);
++        // Lands end - no index map for small lists
+ 
+         if (currIndex != Integer.MIN_VALUE) {
+             return false; // already in this list
+@@ -108,7 +140,7 @@ public final class ReferenceList<E> implements Iterable<E> {
+     }
+ 
+     public void clear() {
+-        this.referenceToIndex.clear();
++        if (this.referenceToIndex != null) this.referenceToIndex.clear(); // Lands - no index map for small lists
+         Arrays.fill(this.references, 0, this.count, null);
+         this.count = 0;
+     }
