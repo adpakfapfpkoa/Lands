@@ -1,0 +1,102 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Tue, 29 Dec 2026 16:18:18 +0000
+Subject: [PATCH] Lands - Reduce advancement memory per player
+
+
+diff --git a/net/minecraft/advancements/AdvancementProgress.java b/net/minecraft/advancements/AdvancementProgress.java
+index 13643e284df344736d4771070ffc1e9db23e61ae..063389a6c986158ee7ed9bc762fb08f323333da3 100644
+--- a/net/minecraft/advancements/AdvancementProgress.java
++++ b/net/minecraft/advancements/AdvancementProgress.java
+@@ -45,7 +45,7 @@ public class AdvancementProgress implements Comparable<AdvancementProgress> {
+     public static final StreamCodec<ByteBuf, AdvancementProgress> STREAM_CODEC = StreamCodec.composite(
+         ByteBufCodecs.map(HashMap::new, ByteBufCodecs.STRING_UTF8, CriterionProgress.STREAM_CODEC), a -> a.criteria, AdvancementProgress::new
+     );
+-    private final Map<String, CriterionProgress> criteria;
++    private Map<String, CriterionProgress> criteria; // Lands - compact criteria maps; not final
+     private AdvancementRequirements requirements = AdvancementRequirements.EMPTY;
+ 
+     private AdvancementProgress(final Map<String, CriterionProgress> criteria) {
+@@ -53,11 +53,17 @@ public class AdvancementProgress implements Comparable<AdvancementProgress> {
+     }
+ 
+     public AdvancementProgress() {
+-        this.criteria = new HashMap<>();
++        this.criteria = Map.of(); // Lands - compact criteria maps; created in update
+     }
+ 
+     public void update(final AdvancementRequirements requirements) {
+         Set<String> names = requirements.names();
++        // Lands start - compact criteria maps
++        // there is one of these for every advancement and player, and almost all of them have very few criteria
++        if (this.criteria.isEmpty()) {
++            this.criteria = names.size() <= 8 ? new it.unimi.dsi.fastutil.objects.Object2ObjectArrayMap<>(names.size()) : new HashMap<>();
++        }
++        // Lands end - compact criteria maps
+         this.criteria.entrySet().removeIf(entry -> !names.contains(entry.getKey()));
+ 
+         for (String name : names) {
+diff --git a/net/minecraft/server/PlayerAdvancements.java b/net/minecraft/server/PlayerAdvancements.java
+index 3cfbd476c728a1f24e50176926ba230f17f317e6..1ee6abd0c8b8c8c4a60ea7919975469a2e05d0dd 100644
+--- a/net/minecraft/server/PlayerAdvancements.java
++++ b/net/minecraft/server/PlayerAdvancements.java
+@@ -95,7 +95,7 @@ public class PlayerAdvancements {
+ 
+     private void registerListeners(final ServerAdvancementManager manager) {
+         for (AdvancementHolder advancement : manager.getAllAdvancements()) {
+-            this.registerListeners(advancement);
++            this.registerListeners(advancement, manager.getTriggerInstanceKeys(advancement)); // Lands - share trigger instance keys between players
+         }
+     }
+ 
+@@ -241,13 +241,21 @@ public class PlayerAdvancements {
+         }
+     }
+ 
++    // Lands start - share trigger instance keys between players
+     private void registerListeners(final AdvancementHolder holder) {
++        this.registerListeners(holder, null);
++    }
++
++    private void registerListeners(final AdvancementHolder holder, final PlayerAdvancements.TriggerInstanceKey @Nullable [] keys) {
++        int index = 0;
++        // Lands end - share trigger instance keys between players
+         AdvancementProgress advancementProgress = this.getOrStartProgress(holder);
+         if (!advancementProgress.isDone()) {
+             for (Entry<String, Criterion<?>> entry : holder.value().criteria().entrySet()) {
++                final int keyIndex = index++; // Lands - share trigger instance keys between players
+                 CriterionProgress criterionProgress = advancementProgress.getCriterion(entry.getKey());
+                 if (criterionProgress != null && !criterionProgress.isDone()) {
+-                    this.addListener(entry.getValue(), new PlayerAdvancements.TriggerInstanceKey(holder, entry.getKey()));
++                    this.addListener(entry.getValue(), keys != null ? keys[keyIndex] : new PlayerAdvancements.TriggerInstanceKey(holder, entry.getKey())); // Lands - share trigger instance keys between players
+                 }
+             }
+         }
+diff --git a/net/minecraft/server/ServerAdvancementManager.java b/net/minecraft/server/ServerAdvancementManager.java
+index 2ddad74b0532b69f109e1dd612210965b13b6b49..e4d5b79b8d5d5c3c0c51c3af15b8c50c34f3248c 100644
+--- a/net/minecraft/server/ServerAdvancementManager.java
++++ b/net/minecraft/server/ServerAdvancementManager.java
+@@ -43,6 +43,23 @@ public class ServerAdvancementManager {
+         this.tree = tree;
+     }
+ 
++    // Lands start - share trigger instance keys between players
++    // keys are immutable, and there are thousands of them for every player
++    private final Map<AdvancementHolder, PlayerAdvancements.TriggerInstanceKey[]> triggerInstanceKeys = new java.util.concurrent.ConcurrentHashMap<>();
++
++    // in iteration order of the advancement's criteria
++    PlayerAdvancements.TriggerInstanceKey[] getTriggerInstanceKeys(final AdvancementHolder holder) {
++        return this.triggerInstanceKeys.computeIfAbsent(holder, advancement -> {
++            final PlayerAdvancements.TriggerInstanceKey[] keys = new PlayerAdvancements.TriggerInstanceKey[advancement.value().criteria().size()];
++            int index = 0;
++            for (final String criterion : advancement.value().criteria().keySet()) {
++                keys[index++] = new PlayerAdvancements.TriggerInstanceKey(advancement, criterion);
++            }
++            return keys;
++        });
++    }
++    // Lands end - share trigger instance keys between players
++
+     private static void validate(final Holder.Reference<Advancement> advancement) {
+         ProblemReporter.Collector problemCollector = new ProblemReporter.Collector();
+         advancement.value().validate(problemCollector);
