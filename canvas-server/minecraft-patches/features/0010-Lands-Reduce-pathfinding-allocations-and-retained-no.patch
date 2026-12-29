@@ -1,0 +1,122 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Tue, 29 Dec 2026 15:49:00 +0000
+Subject: [PATCH] Lands - Reduce pathfinding allocations and retained nodes
+
+
+diff --git a/net/minecraft/world/level/pathfinder/BinaryHeap.java b/net/minecraft/world/level/pathfinder/BinaryHeap.java
+index 2cb6d1322e44a683e790f9ff4d989aea3b9472b1..f6b6db6e54b01bd248c55a2f488f83f5adedf39a 100644
+--- a/net/minecraft/world/level/pathfinder/BinaryHeap.java
++++ b/net/minecraft/world/level/pathfinder/BinaryHeap.java
+@@ -24,6 +24,7 @@ public class BinaryHeap {
+     }
+ 
+     public void clear() {
++        Arrays.fill(this.heap, 0, this.size, null); // Lands - don't retain nodes until the next path is computed
+         this.size = 0;
+     }
+ 
+diff --git a/net/minecraft/world/level/pathfinder/NodeEvaluator.java b/net/minecraft/world/level/pathfinder/NodeEvaluator.java
+index f4a30761483c4032b5942f84df7706b10976cb5d..b39f09d0e004fc218e964af15119da314f56d152 100644
+--- a/net/minecraft/world/level/pathfinder/NodeEvaluator.java
++++ b/net/minecraft/world/level/pathfinder/NodeEvaluator.java
+@@ -35,6 +35,7 @@ public abstract class NodeEvaluator {
+     public void done() {
+         this.currentContext = null;
+         this.mob = null;
++        this.nodes.clear(); // Lands - don't retain nodes until the next path is computed
+     }
+ 
+     protected Node getNode(final BlockPos pos) {
+@@ -42,7 +43,14 @@ public abstract class NodeEvaluator {
+     }
+ 
+     protected Node getNode(final int x, final int y, final int z) {
+-        return this.nodes.computeIfAbsent(Node.createHash(x, y, z), k -> new Node(x, y, z));
++        // Lands start - avoid capturing lambda
++        final int hash = Node.createHash(x, y, z);
++        Node node = this.nodes.get(hash);
++        if (node == null) {
++            this.nodes.put(hash, node = new Node(x, y, z));
++        }
++        return node;
++        // Lands end - avoid capturing lambda
+     }
+ 
+     public abstract Node getStart();
+diff --git a/net/minecraft/world/level/pathfinder/PathFinder.java b/net/minecraft/world/level/pathfinder/PathFinder.java
+index 39957c316976c9bbcb6fe32173f100cf37723484..9cb1a71f0feedb929ffac5d24ddbcffff4b4879f 100644
+--- a/net/minecraft/world/level/pathfinder/PathFinder.java
++++ b/net/minecraft/world/level/pathfinder/PathFinder.java
+@@ -59,6 +59,10 @@ public class PathFinder {
+         // Paper end - Perf: remove streams and optimize collection
+         Path path = this.findPath(from, tos, maxPathLength, reachRange, maxVisitedNodesMultiplier);
+         this.nodeEvaluator.done();
++        // Lands start - don't retain nodes until the next path is computed
++        this.openSet.clear();
++        java.util.Arrays.fill(this.neighbors, null);
++        // Lands end - don't retain nodes until the next path is computed
+         return path;
+     }
+ 
+diff --git a/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java b/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
+index 28a49d4d0be6d0bca70f61cb25f66ac21d66093c..00ced4b31b332ec35c3831e518f98be594f2eccc 100644
+--- a/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
++++ b/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
+@@ -30,6 +30,11 @@ public class WalkNodeEvaluator extends NodeEvaluator {
+     private final Long2ObjectMap<PathType> pathTypesByPosCacheByMob = new Long2ObjectOpenHashMap<>();
+     private final Object2BooleanMap<AABB> collisionCache = new Object2BooleanOpenHashMap<>();
+     private final Node[] reusableNeighbors = new Node[Direction.Plane.HORIZONTAL.length()];
++    // Lands start - reuse positions
++    // only valid until the next getFloorLevel call, must not be held on to
++    private final BlockPos.MutableBlockPos floorLevelPos = new BlockPos.MutableBlockPos();
++    private final BlockPos.MutableBlockPos floorLevelBelowPos = new BlockPos.MutableBlockPos();
++    // Lands end - reuse positions
+ 
+     @Override
+     public void prepare(final PathNavigationRegion level, final Mob entity) {
+@@ -42,6 +47,7 @@ public class WalkNodeEvaluator extends NodeEvaluator {
+         this.mob.onPathfindingDone();
+         this.pathTypesByPosCacheByMob.clear();
+         this.collisionCache.clear();
++        java.util.Arrays.fill(this.reusableNeighbors, null); // Lands - don't retain nodes until the next path is computed
+         super.done();
+     }
+ 
+@@ -120,7 +126,7 @@ public class WalkNodeEvaluator extends NodeEvaluator {
+             jumpSize = Mth.floor(Math.max(1.0F, this.mob.maxUpStep()));
+         }
+ 
+-        double posHeight = this.getFloorLevel(new BlockPos(pos.x, pos.y, pos.z));
++        double posHeight = this.getFloorLevel(this.floorLevelPos.set(pos.x, pos.y, pos.z)) /* Lands - reuse positions */;
+ 
+         for (Direction direction : Direction.Plane.HORIZONTAL) {
+             Node node = this.findAcceptedNode(
+@@ -204,11 +210,16 @@ public class WalkNodeEvaluator extends NodeEvaluator {
+         BlockGetter level = this.currentContext.level();
+         return (this.canFloat() || this.isAmphibious()) && level.getFluidState(pos).is(FluidTags.ENTITY_FLOATABLE)
+             ? pos.getY() + 0.5
+-            : getFloorLevel(level, pos);
++            : getFloorLevelAt(level, this.floorLevelBelowPos.setWithOffset(pos, Direction.DOWN)); // Lands - reuse positions
+     }
+ 
+     public static double getFloorLevel(final BlockGetter level, final BlockPos pos) {
+-        BlockPos target = pos.below();
++        // Lands start - reuse positions
++        return getFloorLevelAt(level, pos.below());
++    }
++
++    private static double getFloorLevelAt(final BlockGetter level, final BlockPos target) {
++        // Lands end - reuse positions
+         VoxelShape shape = level.getBlockState(target).getCollisionShape(level, target);
+         return target.getY() + (shape.isEmpty() ? 0.0 : shape.max(Direction.Axis.Y));
+     }
+@@ -227,7 +238,7 @@ public class WalkNodeEvaluator extends NodeEvaluator {
+         final PathType blockPathTypeCurrent
+     ) {
+         Node best = null;
+-        BlockPos.MutableBlockPos reusablePos = new BlockPos.MutableBlockPos();
++        BlockPos.MutableBlockPos reusablePos = this.floorLevelPos; // Lands - reuse positions
+         double maxYTarget = this.getFloorLevel(reusablePos.set(x, y, z));
+         if (maxYTarget - nodeHeight > this.getMobJumpHeight()) {
+             return null;
