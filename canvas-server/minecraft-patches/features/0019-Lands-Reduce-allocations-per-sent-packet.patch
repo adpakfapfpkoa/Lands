@@ -1,0 +1,59 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Tue, 29 Dec 2026 18:42:33 +0000
+Subject: [PATCH] Lands - Reduce allocations per sent packet
+
+
+diff --git a/net/minecraft/network/Connection.java b/net/minecraft/network/Connection.java
+index 78e8780d364b05b64e45cedb02ff8ea3f1a90809..db5d531a11d891c7bf0b32ab9322a873c3bc355d 100644
+--- a/net/minecraft/network/Connection.java
++++ b/net/minecraft/network/Connection.java
+@@ -1161,7 +1161,6 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+ 
+     private static class WrappedConsumer implements Consumer<Connection> {
+         private final Consumer<Connection> delegate;
+-        private final java.util.concurrent.atomic.AtomicBoolean consumed = new java.util.concurrent.atomic.AtomicBoolean(false);
+ 
+         private WrappedConsumer(final Consumer<Connection> delegate) {
+             this.delegate = delegate;
+@@ -1172,13 +1171,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+             this.delegate.accept(connection);
+         }
+ 
+-        public boolean tryMarkConsumed() {
+-            return consumed.compareAndSet(false, true);
+-        }
+-
+-        public boolean isConsumed() {
+-            return consumed.get();
+-        }
++        // Lands - remove unused consumed flag, there's one of these for each sent packet
+     }
+ 
+     // Canvas start - batch queued packet writes
+@@ -1191,11 +1184,24 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+     // Canvas end - batch queued packet writes
+     private static final class PacketSendAction extends WrappedConsumer {
+         private final Packet<?> packet;
++        // Lands start - avoid capturing lambda
++        private final @Nullable ChannelFutureListener listener;
++        private final boolean flush;
++        // Lands end - avoid capturing lambda
+ 
+         private PacketSendAction(final Packet<?> packet, @Nullable final ChannelFutureListener channelFutureListener, final boolean flush) {
+-            super(connection -> connection.sendPacket(packet, channelFutureListener, flush));
++            super(null); // Lands - avoid capturing lambda
+             this.packet = packet;
++            // Lands start - avoid capturing lambda
++            this.listener = channelFutureListener;
++            this.flush = flush;
++        }
++
++        @Override
++        public void accept(final Connection connection) {
++            connection.sendPacket(this.packet, this.listener, this.flush);
+         }
++        // Lands end - avoid capturing lambda
+     }
+     // Paper end - Optimize network
+ }
