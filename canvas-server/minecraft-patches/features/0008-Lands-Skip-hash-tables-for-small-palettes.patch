@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Tue, 29 Dec 2026 15:37:46 +0000
+Subject: [PATCH] Lands - Skip hash tables for small palettes
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/fast_palette/FastHashMapPalette.java b/ca/spottedleaf/moonrise/patches/fast_palette/FastHashMapPalette.java
+index 91f790178c51b2caab353877d5531b0f913854d6..77d2b787cb9a805ce1b02c6b0a7254702d9fc804 100644
+--- a/ca/spottedleaf/moonrise/patches/fast_palette/FastHashMapPalette.java
++++ b/ca/spottedleaf/moonrise/patches/fast_palette/FastHashMapPalette.java
+@@ -20,8 +20,12 @@ public final class FastHashMapPalette<T> implements Palette<T> {
+ 
+     private FastHashMapPalette(final int bits, final List<T> palette) {
+         final int mapSize = 1 << (bits + 1);
+-        this.valueToIdKeys = (T[])new Object[mapSize];
+-        this.valueToIdValues = new int[mapSize];
++        // Lands start - no hash table for small palettes
++        // the table is only read once size > LINEAR_THRESHOLD, which palettes this small can never reach
++        final boolean needsTable = (1 << bits) > LINEAR_THRESHOLD;
++        this.valueToIdKeys = needsTable ? (T[])new Object[mapSize] : null;
++        this.valueToIdValues = needsTable ? new int[mapSize] : null;
++        // Lands end - no hash table for small palettes
+         this.idToValue = (T[])new Object[1 << bits];
+         this.bits = bits;
+         // note: we need to be careful, palette may actually contain duplicates
+@@ -34,8 +38,10 @@ public final class FastHashMapPalette<T> implements Palette<T> {
+     }
+ 
+     private FastHashMapPalette(final FastHashMapPalette<T> other) {
+-        this.valueToIdKeys = other.valueToIdKeys.clone();
+-        this.valueToIdValues = other.valueToIdValues.clone();
++        // Lands start - no hash table for small palettes
++        this.valueToIdKeys = other.valueToIdKeys == null ? null : other.valueToIdKeys.clone();
++        this.valueToIdValues = other.valueToIdValues == null ? null : other.valueToIdValues.clone();
++        // Lands end - no hash table for small palettes
+         this.idToValue = other.idToValue.clone();
+         this.bits = other.bits;
+         this.size = other.size;
+@@ -44,8 +50,10 @@ public final class FastHashMapPalette<T> implements Palette<T> {
+     private void clear() {
+         if (this.size != 0) {
+             this.size = 0;
++            if (this.valueToIdKeys != null) { // Lands - no hash table for small palettes
+             Arrays.fill(this.valueToIdKeys, null);
+             Arrays.fill(this.valueToIdValues, 0);
++            } // Lands - no hash table for small palettes
+             Arrays.fill(this.idToValue, null);
+         }
+     }
+@@ -58,6 +66,7 @@ public final class FastHashMapPalette<T> implements Palette<T> {
+     // duplicate id), but at the same time it preserves the behaviour for LinearPalette (always
+     // returns the smallest duplicate id)
+     private void insertEntryIfAbsent(final T key, final int value) {
++        if (this.valueToIdKeys == null) return; // Lands - no hash table for small palettes
+         final int hash = System.identityHashCode(key);
+ 
+         final T[] keys = this.valueToIdKeys;
