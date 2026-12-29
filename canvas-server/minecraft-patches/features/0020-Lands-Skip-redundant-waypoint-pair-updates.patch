@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Tue, 29 Dec 2026 19:14:29 +0000
+Subject: [PATCH] Lands - Skip redundant waypoint pair updates
+
+
+diff --git a/io/canvasmc/canvas/threadedregions/world/waypoints/RegionizedWaypointManager.java b/io/canvasmc/canvas/threadedregions/world/waypoints/RegionizedWaypointManager.java
+index 49341d2cfe105177774ec25bf4764db07cd1ffd5..9f983a6bbec680353413108c2d667f79580a8a98 100644
+--- a/io/canvasmc/canvas/threadedregions/world/waypoints/RegionizedWaypointManager.java
++++ b/io/canvasmc/canvas/threadedregions/world/waypoints/RegionizedWaypointManager.java
+@@ -98,6 +98,13 @@ public class RegionizedWaypointManager extends ServerWaypointManager {
+             }
+ 
+             trackedPlayer.getBukkitEntity().taskScheduler.scheduleOrExecute((ServerPlayer entityPlayer) -> {
++                // Lands start - update player waypoints once per tick
++                // this player moved as well and is about to refresh all of its connections, including this one
++                // note: we are on the thread owning the player here, so this can't be missed
++                if (entityPlayer.lands$waypointsDirty && entityPlayer.waypointReceiveRangeCached > 0.0) {
++                    return;
++                }
++                // Lands end - update player waypoints once per tick
+                 updateWaypoint(waypoint, entityPlayer);
+             });
+         }
