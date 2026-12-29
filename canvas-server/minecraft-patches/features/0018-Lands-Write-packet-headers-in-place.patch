@@ -1,0 +1,133 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Tue, 29 Dec 2026 18:42:33 +0000
+Subject: [PATCH] Lands - Write packet headers in place
+
+
+diff --git a/net/minecraft/network/CompressionEncoder.java b/net/minecraft/network/CompressionEncoder.java
+index 1276317f749522bd2226479418582d2ceb86c7a5..ba3a59008384294fea23c5ec7c06d78fd7cae00d 100644
+--- a/net/minecraft/network/CompressionEncoder.java
++++ b/net/minecraft/network/CompressionEncoder.java
+@@ -67,6 +67,17 @@ public class CompressionEncoder extends MessageToByteEncoder<ByteBuf> {
+         }
+     }
+ 
++    // Lands start - write packet headers in place
++    @Override
++    public void write(final ChannelHandlerContext ctx, final Object msg, final io.netty.channel.ChannelPromise promise) throws Exception {
++        if (msg instanceof ByteBuf buffer && buffer.readableBytes() < this.threshold && PacketHeadroom.tryPrependVarInt(buffer, 0)) {
++            ctx.write(buffer, promise);
++            return;
++        }
++        super.write(ctx, msg, promise);
++    }
++    // Lands end - write packet headers in place
++
+     public int getThreshold() {
+         return this.threshold;
+     }
+@@ -87,8 +98,8 @@ public class CompressionEncoder extends MessageToByteEncoder<ByteBuf> {
+             //    size the compressed size will ever be is the input size minus one.
+             // - Uncompressed
+             //    This is fairly obvious - we will then have one more than the uncompressed size.
+-            final int initialBufferSize = msg.readableBytes() + 1;
+-            return io.papermc.crumple.CrumpleBuffers.preferredBuffer(ctx.alloc(), this.compressor, initialBufferSize);
++            final int initialBufferSize = msg.readableBytes() + 1 + PacketHeadroom.FRAME_HEADER; // Lands - write packet headers in place
++            return PacketHeadroom.reserve(io.papermc.crumple.CrumpleBuffers.preferredBuffer(ctx.alloc(), this.compressor, initialBufferSize), PacketHeadroom.FRAME_HEADER); // Lands - write packet headers in place
+         }
+ 
+         return super.allocateBuffer(ctx, msg, preferDirect);
+diff --git a/net/minecraft/network/PacketEncoder.java b/net/minecraft/network/PacketEncoder.java
+index 27316db9eb78660c6f54e1d1ea4dc7d584c7bb55..cac0c74f43ac7d3222fc3b859d1207caf5038894 100644
+--- a/net/minecraft/network/PacketEncoder.java
++++ b/net/minecraft/network/PacketEncoder.java
+@@ -17,6 +17,13 @@ public class PacketEncoder<T extends PacketListener> extends MessageToByteEncode
+         this.protocolInfo = protocolInfo;
+     }
+ 
++    // Lands start - write packet headers in place
++    @Override
++    protected ByteBuf allocateBuffer(final ChannelHandlerContext ctx, final Packet<T> msg, final boolean preferDirect) throws Exception {
++        return PacketHeadroom.reserve(super.allocateBuffer(ctx, msg, preferDirect), PacketHeadroom.UNCOMPRESSED_HEADER + PacketHeadroom.FRAME_HEADER);
++    }
++    // Lands end - write packet headers in place
++
+     static final ThreadLocal<java.util.Locale> ADVENTURE_LOCALE = ThreadLocal.withInitial(() -> null); // Paper - adventure; set player's locale
+     @Override
+     protected void encode(final ChannelHandlerContext ctx, final Packet<T> packet, final ByteBuf output) throws Exception {
+diff --git a/net/minecraft/network/PacketHeadroom.java b/net/minecraft/network/PacketHeadroom.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..c5a8503b03fc64af3565e1ec0d79b47fe1c8f4d3
+--- /dev/null
++++ b/net/minecraft/network/PacketHeadroom.java
+@@ -0,0 +1,45 @@
++package net.minecraft.network;
++
++import io.netty.buffer.ByteBuf;
++
++/**
++ * Outbound packets are encoded with some unused bytes in front of the content, so that the compression and frame headers
++ * can be written in place, rather than copying the whole packet to a new buffer for each of them.
++ */
++final class PacketHeadroom {
++
++    static final int FRAME_HEADER = Varint21LengthFieldPrepender.MAX_VARINT21_BYTES;
++    // uncompressed packets are prefixed with a single zero byte
++    static final int UNCOMPRESSED_HEADER = 1;
++
++    private PacketHeadroom() {
++    }
++
++    static ByteBuf reserve(final ByteBuf buffer, final int bytes) {
++        buffer.ensureWritable(bytes);
++        buffer.setIndex(bytes, bytes);
++        return buffer;
++    }
++
++    /**
++     * Writes the varint directly in front of the readable bytes.
++     *
++     * @return whether it was written, false if the buffer has no space in front or may be used by someone else
++     */
++    static boolean tryPrependVarInt(final ByteBuf buffer, final int value) {
++        final int length = VarInt.getByteSize(value);
++        final int start = buffer.readerIndex() - length;
++        if (start < 0 || buffer.isReadOnly() || buffer.refCnt() != 1) {
++            return false;
++        }
++
++        int remaining = value;
++        for (int i = 0; i < length; ++i) {
++            final int next = remaining >>> 7;
++            buffer.setByte(start + i, next == 0 ? remaining : (remaining & 0x7F) | 0x80);
++            remaining = next;
++        }
++        buffer.readerIndex(start);
++        return true;
++    }
++}
+diff --git a/net/minecraft/network/Varint21LengthFieldPrepender.java b/net/minecraft/network/Varint21LengthFieldPrepender.java
+index a3f3684a6f00cd0238c5f6122d449814700eab60..f60c93cca59fdfb416f180385fa2fe3979eeb483 100644
+--- a/net/minecraft/network/Varint21LengthFieldPrepender.java
++++ b/net/minecraft/network/Varint21LengthFieldPrepender.java
+@@ -10,6 +10,20 @@ import io.netty.handler.codec.MessageToByteEncoder;
+ public class Varint21LengthFieldPrepender extends MessageToByteEncoder<ByteBuf> {
+     public static final int MAX_VARINT21_BYTES = 3;
+ 
++    // Lands start - write packet headers in place
++    @Override
++    public void write(final ChannelHandlerContext ctx, final Object msg, final io.netty.channel.ChannelPromise promise) throws Exception {
++        if (msg instanceof ByteBuf buffer) {
++            final int bodyLength = buffer.readableBytes();
++            if (VarInt.getByteSize(bodyLength) <= MAX_VARINT21_BYTES && PacketHeadroom.tryPrependVarInt(buffer, bodyLength)) {
++                ctx.write(buffer, promise);
++                return;
++            }
++        }
++        super.write(ctx, msg, promise);
++    }
++    // Lands end - write packet headers in place
++
+     @Override
+     protected void encode(final ChannelHandlerContext ctx, final ByteBuf msg, final ByteBuf out) {
+         int bodyLength = msg.readableBytes();
