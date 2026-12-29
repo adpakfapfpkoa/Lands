@@ -1,0 +1,119 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Tue, 29 Dec 2026 15:49:00 +0000
+Subject: [PATCH] Lands - Reduce entity collision allocations
+
+
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index b42e376bd3ed08953fff2db13ed6e486c265db7e..e386755f74f9daa9464c327749659d6baab2f7ba 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -1649,7 +1649,7 @@ public abstract class Entity
+             return (!(offset <= 0.5) || !belowState.is(BlockTags.FENCES))
+                     && !belowState.is(BlockTags.WALLS)
+                     && !(belowState.getBlock() instanceof FenceGateBlock)
+-                ? getOnPos.atY(Mth.floor(this.position.y - offset))
++                ? (getOnPos.getY() == Mth.floor(this.position.y - offset) ? getOnPos : getOnPos.atY(Mth.floor(this.position.y - offset))) // Lands - avoid copy if unchanged
+                 : getOnPos;
+         } else {
+             int xTruncated = Mth.floor(this.position.x);
+diff --git a/net/minecraft/world/level/BlockCollisions.java b/net/minecraft/world/level/BlockCollisions.java
+index bb24e687e7c7629b1760610b789dc9168b4df45c..6f0a6b845fabb875344058643bcc7edb60315add 100644
+--- a/net/minecraft/world/level/BlockCollisions.java
++++ b/net/minecraft/world/level/BlockCollisions.java
+@@ -21,7 +21,7 @@ public class BlockCollisions<T> extends AbstractIterator<T> {
+     private final CollisionContext context;
+     private final Cursor3D cursor;
+     private final BlockPos.MutableBlockPos pos;
+-    private final VoxelShape entityShape;
++    private @Nullable VoxelShape entityShape; // Lands - lazily create entity shape
+     private final CollisionGetter collisionGetter;
+     private final boolean onlySuffocatingBlocks;
+     private @Nullable BlockGetter cachedBlockGetter;
+@@ -47,7 +47,6 @@ public class BlockCollisions<T> extends AbstractIterator<T> {
+     ) {
+         this.context = context;
+         this.pos = new BlockPos.MutableBlockPos();
+-        this.entityShape = Shapes.create(box);
+         this.collisionGetter = collisionGetter;
+         this.box = box;
+         this.onlySuffocatingBlocks = onlySuffocatingBlocks;
+@@ -61,6 +60,16 @@ public class BlockCollisions<T> extends AbstractIterator<T> {
+         this.cursor = new Cursor3D(x0, y0, z0, x1, y1, z1);
+     }
+ 
++    // Lands start - lazily create entity shape
++    private VoxelShape entityShape() {
++        VoxelShape shape = this.entityShape;
++        if (shape == null) {
++            this.entityShape = shape = Shapes.create(this.box);
++        }
++        return shape;
++    }
++    // Lands end - lazily create entity shape
++
+     private @Nullable BlockGetter getChunk(final int x, final int z) {
+         int chunkX = SectionPos.blockToSectionCoord(x);
+         int chunkZ = SectionPos.blockToSectionCoord(z);
+@@ -97,7 +106,7 @@ public class BlockCollisions<T> extends AbstractIterator<T> {
+                             }
+                         } else {
+                             VoxelShape shape = blockShape.move(this.pos);
+-                            if (!shape.isEmpty() && Shapes.joinIsNotEmpty(shape, this.entityShape, BooleanOp.AND)) {
++                            if (!shape.isEmpty() && Shapes.joinIsNotEmpty(shape, this.entityShape(), BooleanOp.AND)) {
+                                 return this.resultProvider.apply(this.pos, shape);
+                             }
+                         }
+diff --git a/net/minecraft/world/level/BlockGetter.java b/net/minecraft/world/level/BlockGetter.java
+index 1a6b7566b74f94ae08eb79ddd85316c35554d07f..0764e583de348b9ed750b291b8ee89d37c06ac39 100644
+--- a/net/minecraft/world/level/BlockGetter.java
++++ b/net/minecraft/world/level/BlockGetter.java
+@@ -250,26 +250,36 @@ public interface BlockGetter extends LevelHeightAccessor {
+         double boxSizeZ = aabbAtTarget.getZsize();
+         Vec3i cornerDir = getFurthestCorner(deltaMove);
+         Vec3 toCenter = aabbAtTarget.getCenter();
+-        Vec3 toCorner = new Vec3(
+-            toCenter.x() + boxSizeX * 0.5 * cornerDir.getX(),
+-            toCenter.y() + boxSizeY * 0.5 * cornerDir.getY(),
+-            toCenter.z() + boxSizeZ * 0.5 * cornerDir.getZ()
+-        );
+-        Vec3 fromCorner = toCorner.subtract(deltaMove);
+-        int cornerVisitedBlockX = Mth.floor(fromCorner.x);
+-        int cornerVisitedBlockY = Mth.floor(fromCorner.y);
+-        int cornerVisitedBlockZ = Mth.floor(fromCorner.z);
++        // Lands start - only allocate the corners if a block border is crossed
++        final double toCornerX = toCenter.x() + boxSizeX * 0.5 * cornerDir.getX();
++        final double toCornerY = toCenter.y() + boxSizeY * 0.5 * cornerDir.getY();
++        final double toCornerZ = toCenter.z() + boxSizeZ * 0.5 * cornerDir.getZ();
++        final double fromCornerX = toCornerX - deltaMove.x;
++        final double fromCornerY = toCornerY - deltaMove.y;
++        final double fromCornerZ = toCornerZ - deltaMove.z;
++        int cornerVisitedBlockX = Mth.floor(fromCornerX);
++        int cornerVisitedBlockY = Mth.floor(fromCornerY);
++        int cornerVisitedBlockZ = Mth.floor(fromCornerZ);
++        // Lands end - only allocate the corners if a block border is crossed
+         int signX = Mth.sign(deltaMove.x);
+         int signY = Mth.sign(deltaMove.y);
+         int signZ = Mth.sign(deltaMove.z);
+         double tDeltaX = signX == 0 ? Double.MAX_VALUE : signX / deltaMove.x;
+         double tDeltaY = signY == 0 ? Double.MAX_VALUE : signY / deltaMove.y;
+         double tDeltaZ = signZ == 0 ? Double.MAX_VALUE : signZ / deltaMove.z;
+-        double tX = tDeltaX * (signX > 0 ? 1.0 - Mth.frac(fromCorner.x) : Mth.frac(fromCorner.x));
+-        double tY = tDeltaY * (signY > 0 ? 1.0 - Mth.frac(fromCorner.y) : Mth.frac(fromCorner.y));
+-        double tZ = tDeltaZ * (signZ > 0 ? 1.0 - Mth.frac(fromCorner.z) : Mth.frac(fromCorner.z));
++        double tX = tDeltaX * (signX > 0 ? 1.0 - Mth.frac(fromCornerX) : Mth.frac(fromCornerX));
++        double tY = tDeltaY * (signY > 0 ? 1.0 - Mth.frac(fromCornerY) : Mth.frac(fromCornerY));
++        double tZ = tDeltaZ * (signZ > 0 ? 1.0 - Mth.frac(fromCornerZ) : Mth.frac(fromCornerZ));
+         int iterations = 0;
+ 
++        // Lands start - only allocate the corners if a block border is crossed
++        if (!(tX <= 1.0 || tY <= 1.0 || tZ <= 1.0)) {
++            return iterations;
++        }
++        final Vec3 toCorner = new Vec3(toCornerX, toCornerY, toCornerZ);
++        final Vec3 fromCorner = new Vec3(fromCornerX, fromCornerY, fromCornerZ);
++        // Lands end - only allocate the corners if a block border is crossed
++
+         while (tX <= 1.0 || tY <= 1.0 || tZ <= 1.0) {
+             if (tX < tY) {
+                 if (tX < tZ) {
