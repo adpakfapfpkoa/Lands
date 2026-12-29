@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Tue, 29 Dec 2026 17:09:27 +0000
+Subject: [PATCH] Lands - Reduce per tick overhead of mob counting and goals
+
+
+diff --git a/net/minecraft/advancements/AdvancementProgress.java b/net/minecraft/advancements/AdvancementProgress.java
+index 063389a6c986158ee7ed9bc762fb08f323333da3..2bb8bc5c4025b9b2a44c7b5089c3d23b7c6308ac 100644
+--- a/net/minecraft/advancements/AdvancementProgress.java
++++ b/net/minecraft/advancements/AdvancementProgress.java
+@@ -62,9 +62,10 @@ public class AdvancementProgress implements Comparable<AdvancementProgress> {
+         // there is one of these for every advancement and player, and almost all of them have very few criteria
+         if (this.criteria.isEmpty()) {
+             this.criteria = names.size() <= 8 ? new it.unimi.dsi.fastutil.objects.Object2ObjectArrayMap<>(names.size()) : new HashMap<>();
+-        }
++        } else {
+         // Lands end - compact criteria maps
+         this.criteria.entrySet().removeIf(entry -> !names.contains(entry.getKey()));
++        } // Lands - compact criteria maps
+ 
+         for (String name : names) {
+             this.criteria.putIfAbsent(name, new CriterionProgress());
+diff --git a/net/minecraft/world/entity/ai/goal/GoalSelector.java b/net/minecraft/world/entity/ai/goal/GoalSelector.java
+index 5fe0ca450dd9de5badca4d7dd2a68e0612d9a56b..42f9d8de22731ffdd112db56e3d147ed43596f54 100644
+--- a/net/minecraft/world/entity/ai/goal/GoalSelector.java
++++ b/net/minecraft/world/entity/ai/goal/GoalSelector.java
+@@ -86,7 +86,7 @@ public class GoalSelector {
+             }
+         }
+ 
+-        this.lockedFlags.entrySet().removeIf(entry -> !entry.getValue().isRunning());
++        if (!this.lockedFlags.isEmpty()) this.lockedFlags.entrySet().removeIf(entry -> !entry.getValue().isRunning());
+ 
+         for (WrappedGoal goal : this.availableGoals) {
+             // Paper start
+diff --git a/net/minecraft/world/level/NaturalSpawner.java b/net/minecraft/world/level/NaturalSpawner.java
+index 6c2bd80eb46a9893f5f417eb0ba8cf7a2de3faf9..e7c90553132a31a6e385f49c39129959a408f2e5 100644
+--- a/net/minecraft/world/level/NaturalSpawner.java
++++ b/net/minecraft/world/level/NaturalSpawner.java
+@@ -102,6 +102,10 @@ public final class NaturalSpawner {
+         // Canvas start - optimize natural spawning
+         final boolean perPlayerMobSpawning = worldData.world.paperConfig().entities.spawning.perPlayerMobSpawns;
+         // optimized iteration path, go by chunks
++        // Lands start - count in an array, look up config once
++        final int[] countsByCategory = new int[MobCategory.values().length]; // limits doesn't include MISC
++        final boolean countAllMobs = worldData.world.paperConfig().entities.spawning.countAllMobsForSpawning;
++        // Lands end - count in an array, look up config once
+         for (LevelChunk chunk : worldData.getChunks().getRawDataUnchecked()) {
+             if (chunk == null) continue; // unlikely, but check to be sure
+             for (Entity entity : chunk.moonrise$getChunkHolder().getEntityChunk().getEntityArr()) {
+@@ -110,11 +114,11 @@ public final class NaturalSpawner {
+                 // if we skip because we hit the limit, it won't change the outcome, since if it skips because
+                 // of the limit hit, the category will be filtered anyway later
+                 if (category == MobCategory.MISC) continue;
+-                final boolean shouldSkipBecauseOfLimit = limits[category.ordinal()] <= mobCounts.getInt(category);
++                final boolean shouldSkipBecauseOfLimit = limits[category.ordinal()] <= countsByCategory[category.ordinal()]; // Lands - count in an array, look up config once
+                 if (!perPlayerMobSpawning && shouldSkipBecauseOfLimit) continue;
+                 if (!(entity instanceof Mob mob && (mob.isPersistenceRequired() || mob.requiresCustomPersistence()))) {
+                     // Paper start - Only count natural spawns
+-                    if (!entity.level().paperConfig().entities.spawning.countAllMobsForSpawning &&
++                    if (!countAllMobs && // Lands - count in an array, look up config once
+                         !(entity.spawnReason == org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.NATURAL ||
+                             entity.spawnReason == org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.CHUNK_GEN)) {
+                         continue;
+@@ -148,7 +152,7 @@ public final class NaturalSpawner {
+                         localMobCapCalculator.addMob(chunk.getPos(), category);
+                     }
+ 
+-                    mobCounts.addTo(category, 1);
++                    ++countsByCategory[category.ordinal()]; // Lands - count in an array, look up config once
+                     // Paper start - Optional per player mob spawns
+                     if (countMobs) {
+                         ((ServerLevel) chunk.getLevel()).getChunkSource().chunkMap.updatePlayerMobTypeMap(entity);
+@@ -158,6 +162,13 @@ public final class NaturalSpawner {
+             }
+         }
+         // Canvas end - optimize natural spawning
++        // Lands start - count in an array, look up config once
++        for (final MobCategory category : MobCategory.values()) {
++            if (countsByCategory[category.ordinal()] != 0) {
++                mobCounts.put(category, countsByCategory[category.ordinal()]);
++            }
++        }
++        // Lands end - count in an array, look up config once
+ 
+         return new NaturalSpawner.SpawnState(spawnableChunkCount, mobCounts, spawnPotential, localMobCapCalculator, worldData, limits); // Canvas - optimize natural spawning
+     }
