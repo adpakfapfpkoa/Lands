@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Tue, 29 Dec 2026 15:37:46 +0000
+Subject: [PATCH] Lands - Trim per section memory
+
+
+diff --git a/net/minecraft/util/ZeroBitStorage.java b/net/minecraft/util/ZeroBitStorage.java
+index 6111ecdfaac7c003859040d49d91cc7413ad9482..ba788326a7599d9e4455d9fe987f06d2e81fafd5 100644
+--- a/net/minecraft/util/ZeroBitStorage.java
++++ b/net/minecraft/util/ZeroBitStorage.java
+@@ -8,6 +8,15 @@ public class ZeroBitStorage implements BitStorage {
+     public static final long[] RAW = new long[0];
+     private final int size;
+ 
++    // Lands start - share stateless zero bit storages
++    private static final ZeroBitStorage SECTION = new ZeroBitStorage(16 * 16 * 16);
++    private static final ZeroBitStorage BIOMES = new ZeroBitStorage(4 * 4 * 4);
++
++    public static ZeroBitStorage of(final int size) {
++        return size == SECTION.size ? SECTION : size == BIOMES.size ? BIOMES : new ZeroBitStorage(size);
++    }
++    // Lands end - share stateless zero bit storages
++
+     public ZeroBitStorage(final int size) {
+         this.size = size;
+     }
+diff --git a/net/minecraft/world/level/chunk/LevelChunkSection.java b/net/minecraft/world/level/chunk/LevelChunkSection.java
+index c7791b704bb9e293edfa23c323ddd0bcdf60393b..359f3532bb83f8e34c12414134686c3d25b4dd5c 100644
+--- a/net/minecraft/world/level/chunk/LevelChunkSection.java
++++ b/net/minecraft/world/level/chunk/LevelChunkSection.java
+@@ -230,11 +230,10 @@ public class LevelChunkSection implements ca.spottedleaf.moonrise.patches.block_
+                     final it.unimi.dsi.fastutil.shorts.ShortArrayList coordinates = blockCountingEntry.coords;
+                     this.tickingBlockCount += (short) paletteCount;
+                     final short[] raw = coordinates.elements();
+-                    final int rawLen = raw.length;
+ 
+                     final ca.spottedleaf.moonrise.common.list.ShortList tickingBlocks = this.tickingBlocks;
+ 
+-                    tickingBlocks.setMinCapacity(Math.min((rawLen + tickingBlocks.size()) * 3 / 2, 16 * 16 * 16));
++                    tickingBlocks.setMinCapacity(paletteCount + tickingBlocks.size()); // Lands - size by the actual count, not the backing array
+ 
+                     java.util.Objects.checkFromToIndex(0, paletteCount, raw.length);
+                     for (int k = 0; k < paletteCount; ++k) {
+diff --git a/net/minecraft/world/level/chunk/PalettedContainer.java b/net/minecraft/world/level/chunk/PalettedContainer.java
+index b55561ece7d848f543cf825e96e9972dda0099d8..149648b51bac67d214680f276a8245b8e6636b59 100644
+--- a/net/minecraft/world/level/chunk/PalettedContainer.java
++++ b/net/minecraft/world/level/chunk/PalettedContainer.java
+@@ -179,7 +179,7 @@ public class PalettedContainer<T> implements PaletteResize<T>, PalettedContainer
+         }
+ 
+         BitStorage storage = dataConfiguration.bitsInMemory() == 0
+-            ? new ZeroBitStorage(this.strategy.entryCount())
++            ? ZeroBitStorage.of(this.strategy.entryCount()) /* Lands - share stateless zero bit storages */
+             : new SimpleBitStorage(dataConfiguration.bitsInMemory(), this.strategy.entryCount());
+         Palette<T> palette = dataConfiguration.createPalette(this.strategy, List.of());
+         return new PalettedContainer.Data<>(dataConfiguration, storage, palette);
+@@ -345,7 +345,7 @@ public class PalettedContainer<T> implements PaletteResize<T>, PalettedContainer
+         Palette<T> palette;
+         if (storedConfiguration.bitsInMemory() == 0) {
+             palette = storedConfiguration.createPalette(strategy, paletteEntries);
+-            storage = new ZeroBitStorage(entryCount);
++            storage = ZeroBitStorage.of(entryCount); // Lands - share stateless zero bit storages
+         } else {
+             Optional<LongStream> dataOpt = discData.storage();
+             if (dataOpt.isEmpty()) {
+@@ -381,7 +381,7 @@ public class PalettedContainer<T> implements PaletteResize<T>, PalettedContainer
+     private static final boolean DEBUG_PACKING = false;
+     private static <T> void validate(List<T> palette, long[] data, int bits,
+                                      BitStorage againstStorage, Palette<T> againstPalette) {
+-        BitStorage storage = data == null ? new ZeroBitStorage(againstStorage.getSize()) :
++        BitStorage storage = data == null ? ZeroBitStorage.of(againstStorage.getSize()) : /* Lands - share stateless zero bit storages */
+             new SimpleBitStorage(bits, againstStorage.getSize(), data);
+ 
+         for (int i = 0; i < storage.getSize(); ++i) {
