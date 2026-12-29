@@ -1,0 +1,99 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Tue, 29 Dec 2026 15:37:46 +0000
+Subject: [PATCH] Lands - Lazily allocate block entity layers
+
+
+diff --git a/net/minecraft/world/level/chunk/ChunkAccess.java b/net/minecraft/world/level/chunk/ChunkAccess.java
+index 50bf456e17cdae397114e2478e423b2d593b750c..539462b3416eda89b3e5b289c13964e2ee91ed41 100644
+--- a/net/minecraft/world/level/chunk/ChunkAccess.java
++++ b/net/minecraft/world/level/chunk/ChunkAccess.java
+@@ -84,7 +84,11 @@ public abstract class ChunkAccess implements LightChunk, StructureAccess, BiomeR
+     private static final BlockEntity[] EMPTY_ARRAY = new BlockEntity[0];
+     private static final int SECTION_SIZE = 16 * 16;
+ 
+-    protected final BlockEntity[][] canvas$blockEntitySections;
++    // Lands start - lazily allocate block entity layers
++    // one entry per y layer, stays empty until the first block entity is added since most chunks have none
++    private static final BlockEntity[][] EMPTY_LAYERS = new BlockEntity[0][];
++    protected BlockEntity[][] canvas$blockEntitySections = EMPTY_LAYERS;
++    // Lands end - lazily allocate block entity layers
+     private final int canvas$minY;
+     private final int canvas$maxY;
+     private final int canvas$height;
+@@ -106,7 +110,7 @@ public abstract class ChunkAccess implements LightChunk, StructureAccess, BiomeR
+     @Nullable
+     public BlockEntity canvas$getFromBuckets(final int globalX, final int y, final int globalZ) {
+         if (y < this.canvas$minY || y > this.canvas$maxY) return null;
+-        final BlockEntity[] bucket = canvas$blockEntitySections[canvas$toSectionIndex(y)];
++        final BlockEntity[] bucket = canvas$getLayer(canvas$toSectionIndex(y)); // Lands - lazily allocate block entity layers
+         if (bucket == null) return null;
+         return bucket[canvas$sectionIndex(globalX, globalZ)];
+     }
+@@ -117,6 +121,11 @@ public abstract class ChunkAccess implements LightChunk, StructureAccess, BiomeR
+         if (y < this.canvas$minY || y > this.canvas$maxY) return null;
+         final int sectionIndex = canvas$toSectionIndex(y);
+ 
++        // Lands start - lazily allocate block entity layers
++        if (canvas$blockEntitySections.length == 0) {
++            canvas$blockEntitySections = new BlockEntity[this.canvas$height][];
++        }
++        // Lands end - lazily allocate block entity layers
+         BlockEntity[] bucket = canvas$blockEntitySections[sectionIndex];
+         if (bucket == null) {
+             bucket = new BlockEntity[SECTION_SIZE];
+@@ -133,12 +142,12 @@ public abstract class ChunkAccess implements LightChunk, StructureAccess, BiomeR
+ 
+     public void canvas$removeAll(final int y) {
+         if (y < this.canvas$minY || y > this.canvas$maxY) return;
+-        canvas$blockEntitySections[canvas$toSectionIndex(y)] = null;
++        if (canvas$blockEntitySections.length != 0) canvas$blockEntitySections[canvas$toSectionIndex(y)] = null; // Lands - lazily allocate block entity layers
+         this.canvas$cachedBlockEntityMap = null;
+     }
+ 
+     public void canvas$removeAll() {
+-        java.util.Arrays.fill(canvas$blockEntitySections, null);
++        canvas$blockEntitySections = EMPTY_LAYERS; // Lands - lazily allocate block entity layers
+         this.canvas$cachedBlockEntityMap = null;
+     }
+ 
+@@ -147,7 +156,7 @@ public abstract class ChunkAccess implements LightChunk, StructureAccess, BiomeR
+         if (y < this.canvas$minY || y > this.canvas$maxY) return null;
+ 
+         final int sectionIndex = canvas$toSectionIndex(y);
+-        final BlockEntity[] bucket = canvas$blockEntitySections[sectionIndex];
++        final BlockEntity[] bucket = canvas$getLayer(sectionIndex); // Lands - lazily allocate block entity layers
+         if (bucket != null) {
+             final int i = canvas$sectionIndex(globalX, globalZ);
+             final BlockEntity removed = bucket[i];
+@@ -170,6 +179,13 @@ public abstract class ChunkAccess implements LightChunk, StructureAccess, BiomeR
+         return (globalX & 15) | ((globalZ & 15) << 4);
+     }
+ 
++    // Lands start - lazily allocate block entity layers
++    private BlockEntity @Nullable [] canvas$getLayer(final int index) {
++        final BlockEntity[][] layers = this.canvas$blockEntitySections;
++        return layers.length == 0 ? null : layers[index];
++    }
++    // Lands end - lazily allocate block entity layers
++
+     private int canvas$toSectionIndex(final int y) {
+         final int idx = y - canvas$minY;
+         if (idx < 0 || idx >= canvas$height) {
+@@ -213,7 +229,7 @@ public abstract class ChunkAccess implements LightChunk, StructureAccess, BiomeR
+ 
+     public boolean canvas$containsPos(final int globalX, final int y, final int globalZ) {
+         if (y < this.canvas$minY || y > this.canvas$maxY) return false;
+-        final BlockEntity[] bucket = canvas$blockEntitySections[canvas$toSectionIndex(y)];
++        final BlockEntity[] bucket = canvas$getLayer(canvas$toSectionIndex(y)); // Lands - lazily allocate block entity layers
+         if (bucket == null) return false;
+         return bucket[canvas$sectionIndex(globalX, globalZ)] != null;
+     }
+@@ -462,7 +478,6 @@ public abstract class ChunkAccess implements LightChunk, StructureAccess, BiomeR
+         this.canvas$minY = this.getMinY();
+         this.canvas$maxY = this.getMaxY();
+         this.canvas$height = canvas$maxY - canvas$minY + 1;
+-        this.canvas$blockEntitySections = new BlockEntity[this.canvas$height][];
+         // Canvas end - optimize block entity fetching
+     }
+ 
