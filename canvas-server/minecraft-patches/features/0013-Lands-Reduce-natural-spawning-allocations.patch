@@ -1,0 +1,105 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Tue, 29 Dec 2026 16:18:17 +0000
+Subject: [PATCH] Lands - Reduce natural spawning allocations
+
+
+diff --git a/net/minecraft/world/entity/SpawnPlacementTypes.java b/net/minecraft/world/entity/SpawnPlacementTypes.java
+index 2f525eaeeffd6b61690abd2c5c0020116dcac051..43503a6fd18171b318a958fac5a447fbc38df102 100644
+--- a/net/minecraft/world/entity/SpawnPlacementTypes.java
++++ b/net/minecraft/world/entity/SpawnPlacementTypes.java
+@@ -25,12 +25,12 @@ public interface SpawnPlacementTypes {
+         @Override
+         public boolean isSpawnPositionOk(final LevelReader level, final BlockPos blockPos, final @Nullable EntityType<?> type) {
+             if (type != null && level.getWorldBorder().isWithinBounds(blockPos)) {
+-                BlockPos above = blockPos.above();
++                // Lands - only create the above pos if needed, most attempts fail before that
+                 BlockPos below = blockPos.below();
+                 BlockState belowState = level.getBlockState(below);
+                 return belowState.isValidSpawn(level, below, type)
+                     && this.isValidEmptySpawnBlock(level, blockPos, type)
+-                    && this.isValidEmptySpawnBlock(level, above, type);
++                    && this.isValidEmptySpawnBlock(level, blockPos.above(), type); // Lands
+             } else {
+                 return false;
+             }
+diff --git a/net/minecraft/world/level/NaturalSpawner.java b/net/minecraft/world/level/NaturalSpawner.java
+index 6a8c99df5769b0f793ab8902fad3d754cd9221a5..6c2bd80eb46a9893f5f417eb0ba8cf7a2de3faf9 100644
+--- a/net/minecraft/world/level/NaturalSpawner.java
++++ b/net/minecraft/world/level/NaturalSpawner.java
+@@ -234,8 +234,8 @@ public final class NaturalSpawner {
+                 canSpawn = state.canSpawnForCategoryLocal(mobCategory, chunk.getPos());
+             }
+             if (canSpawn) {
+-                spawnCategoryForChunk(mobCategory, state, chunk, state::canSpawn, state::afterSpawn, // Canvas - optimize natural spawning
+-                    maxSpawns, level.paperConfig().entities.spawning.perPlayerMobSpawns ? level.getChunkSource().chunkMap::updatePlayerMobTypeMap : null);
++                spawnCategoryForChunk(mobCategory, state, chunk, state.canSpawnTest, state.afterSpawnCallback, // Canvas - optimize natural spawning // Lands - reuse callbacks
++                    maxSpawns, level.paperConfig().entities.spawning.perPlayerMobSpawns ? state.trackEntityCallback : null); // Lands - reuse callbacks
+                 // Paper end - Optional per player mob spawns
+             }
+         }
+@@ -514,6 +514,7 @@ public final class NaturalSpawner {
+     ) {
+         // Paper start - PreCreatureSpawnEvent
+         EntityType<?> type = currentSpawnData.type();
++        if (com.destroystokyo.paper.event.entity.PreCreatureSpawnEvent.getHandlerList().getRegisteredListeners().length != 0) { // Lands - only create event if it has listeners
+         com.destroystokyo.paper.event.entity.PreCreatureSpawnEvent event = new com.destroystokyo.paper.event.entity.PreCreatureSpawnEvent(
+                 org.bukkit.craftbukkit.util.CraftLocation.toBukkit(pos, level),
+                 org.bukkit.craftbukkit.entity.CraftEntityType.minecraftToBukkit(type), org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.NATURAL
+@@ -524,6 +525,7 @@ public final class NaturalSpawner {
+             }
+             return PreSpawnStatus.CANCELLED;
+         }
++        } // Lands - only create event if it has listeners
+         final boolean success = type.getCategory() != MobCategory.MISC
+         // Paper end - PreCreatureSpawnEvent
+             && (type.canSpawnFarFromPlayer() || !(nearestPlayerDistanceSqr > type.getCategory().getDespawnDistance() * type.getCategory().getDespawnDistance()))
+@@ -748,6 +750,11 @@ public final class NaturalSpawner {
+         private double lastCharge;
+         public final io.papermc.paper.threadedregions.RegionizedWorldData regionizedWorldData; // Canvas - optimize natural spawning
+         public final int[] limits; // Canvas - optimize natural spawning
++        // Lands start - reuse callbacks, these are needed per category for every spawning chunk
++        private final NaturalSpawner.SpawnPredicate canSpawnTest = this::canSpawn;
++        private final NaturalSpawner.AfterSpawnCallback afterSpawnCallback = this::afterSpawn;
++        private final Consumer<Entity> trackEntityCallback;
++        // Lands end - reuse callbacks
+ 
+         private SpawnState(
+             final int spawnableChunkCount,
+@@ -762,6 +769,7 @@ public final class NaturalSpawner {
+             this.unmodifiableMobCategoryCounts = Object2IntMaps.unmodifiable(mobCategoryCounts);
+             this.regionizedWorldData = regionizedWorldData; // Canvas - optimize natural spawning
+             this.limits = limits; // Canvas - optimize natural spawning
++            this.trackEntityCallback = regionizedWorldData.world.getChunkSource().chunkMap::updatePlayerMobTypeMap; // Lands - reuse callbacks
+         }
+ 
+         private boolean canSpawn(final EntityType<?> type, final Level level, final BlockPos testPos, final ChunkAccess chunk) {
+diff --git a/net/minecraft/world/level/biome/MobSpawnSettings.java b/net/minecraft/world/level/biome/MobSpawnSettings.java
+index 7d690ae094eae467b8380328aa48ba7c6e64fa57..462ea3c73bc1ee984feb00cdce30d8bd5b07d3a2 100644
+--- a/net/minecraft/world/level/biome/MobSpawnSettings.java
++++ b/net/minecraft/world/level/biome/MobSpawnSettings.java
+@@ -56,12 +56,15 @@ public class MobSpawnSettings {
+     private final Map<MobCategory, WeightedList<MobSpawnSettings.SpawnerData>> spawnsByCategory;
+     private final Map<EntityType<?>, MobSpawnSettings.MobSpawnCost> mobSpawnCosts;
+ 
++    private final Set<MobCategory> definedCategories; // Lands - cache key set
++
+     private MobSpawnSettings(
+         final Map<MobCategory, WeightedList<MobSpawnSettings.SpawnerData>> spawnsByCategory,
+         final Map<EntityType<?>, MobSpawnSettings.MobSpawnCost> mobSpawnCosts
+     ) {
+         this.spawnsByCategory = ImmutableMap.copyOf(spawnsByCategory);
+         this.mobSpawnCosts = ImmutableMap.copyOf(mobSpawnCosts);
++        this.definedCategories = this.spawnsByCategory.keySet(); // Lands - cache key set
+     }
+ 
+     public WeightedList<MobSpawnSettings.SpawnerData> getMobsToSpawn(final MobCategory category) {
+@@ -73,7 +76,7 @@ public class MobSpawnSettings {
+     }
+ 
+     public Set<MobCategory> definedCategories() {
+-        return this.spawnsByCategory.keySet();
++        return this.definedCategories; // Lands - cache key set
+     }
+ 
+     public MobSpawnSettings.@Nullable MobSpawnCost getMobSpawnCost(final EntityType<?> type) {
