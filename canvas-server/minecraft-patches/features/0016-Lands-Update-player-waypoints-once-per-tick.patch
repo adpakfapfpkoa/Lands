@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Tue, 29 Dec 2026 17:08:52 +0000
+Subject: [PATCH] Lands - Update player waypoints once per tick
+
+
+diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
+index 54dc89ad98b76e740b567519191211d6204fc330..f07688f13542c0ff84b0adfbad7177a00614ca4e 100644
+--- a/net/minecraft/server/level/ServerPlayer.java
++++ b/net/minecraft/server/level/ServerPlayer.java
+@@ -1723,6 +1723,25 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+         // CraftBukkit end
+     }
+ 
++    // Lands start - update player waypoints once per tick
++    public boolean lands$waypointsDirty;
++
++    public void lands$flushWaypoints() {
++        if (!this.lands$waypointsDirty || this.firstTick || this.isRemoved()) {
++            return;
++        }
++        this.lands$waypointsDirty = false;
++
++        final net.minecraft.server.waypoints.ServerWaypointManager waypointManager = this.level().getWaypointManager();
++        if (this.isTransmittingWaypoint()) {
++            waypointManager.updateWaypoint(this);
++        }
++        if (this.isReceivingWaypoints()) {
++            waypointManager.updatePlayer(this);
++        }
++    }
++    // Lands end - update player waypoints once per tick
++
+     public boolean isReceivingWaypoints() {
+         return this.getAttributeValue(Attributes.WAYPOINT_RECEIVE_RANGE) > 0.0;
+     }
+diff --git a/net/minecraft/server/network/ServerGamePacketListenerImpl.java b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+index 9121394c53365b07ac6695ed8fafc68559a9f740..60863829609c7f2334dacced4c4f7970ac63f9b1 100644
+--- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+@@ -390,7 +390,11 @@ public class ServerGamePacketListenerImpl
+             this.ackBlockChangesUpTo = -1;
+         }
+ 
+-        if (this.server.isPaused() || !this.tickPlayer()) {
++        // Lands start - update player waypoints once per tick
++        final boolean skipThrottlers = !this.server.isPaused() && this.tickPlayer();
++        this.player.lands$flushWaypoints();
++        if (!skipThrottlers) {
++        // Lands end - update player waypoints once per tick
+             // this.keepConnectionAlive(); // Folia - region threading - moved to beginning of method
+             this.chatSpamThrottler.tick();
+             this.commandSpamThrottler.tick();
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index e386755f74f9daa9464c327749659d6baab2f7ba..0e84959d164121f4a1b2a88590675abd2849c7fa 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -6785,6 +6785,12 @@ public abstract class Entity
+             }
+ 
+             this.levelCallback.onMove();
++            // Lands start - update player waypoints once per tick
++            // players are moved several times per tick (packets, physics, corrections), but only the final position matters
++            if (this instanceof ServerPlayer player && player.connection != null) {
++                player.lands$waypointsDirty = true;
++            } else
++            // Lands end - update player waypoints once per tick
+             if (!this.firstTick && this.level instanceof ServerLevel serverLevel && !this.isRemoved()) {
+                 if (this instanceof WaypointTransmitter waypoint && waypoint.isTransmittingWaypoint()) {
+                     serverLevel.getWaypointManager().updateWaypoint(waypoint);
