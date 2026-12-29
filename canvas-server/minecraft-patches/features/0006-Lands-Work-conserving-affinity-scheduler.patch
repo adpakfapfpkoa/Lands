@@ -1,0 +1,172 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Tue, 29 Dec 2026 15:11:55 +0000
+Subject: [PATCH] Lands - Work conserving affinity scheduler
+
+
+diff --git a/io/canvasmc/canvas/threadedregions/scheduler/AffinitySchedulerThreadPool.java b/io/canvasmc/canvas/threadedregions/scheduler/AffinitySchedulerThreadPool.java
+index 69448792f4a985af88e21e929180687df1bbbac2..0232035b02f60c6dcf8cc875594f9b9220cf058f 100644
+--- a/io/canvasmc/canvas/threadedregions/scheduler/AffinitySchedulerThreadPool.java
++++ b/io/canvasmc/canvas/threadedregions/scheduler/AffinitySchedulerThreadPool.java
+@@ -83,8 +83,6 @@ public final class AffinitySchedulerThreadPool extends Scheduler {
+     private final long runTaskBuff;
+     private final long stealThresh;
+ 
+-    private final AtomicInteger nextSteal = new AtomicInteger(0);
+-
+     private volatile boolean halted;
+ 
+     public AffinitySchedulerThreadPool(
+@@ -353,17 +351,19 @@ public final class AffinitySchedulerThreadPool extends Scheduler {
+             best = globalHead;
+         }
+ 
+-        final TickThreadRunner stealingFrom = runners[nextSteal.getAndUpdate(v -> (v + 1) % runners.length)];
+-
+-        if (stealingFrom != runner) {
+-            final ScheduledState stealCandidate = stealingFrom.localQueue.peekEdf();
+-            if (stealCandidate != null && stealCandidate.isStealable(now)) {
+-                if (best == null ||
+-                    TICK_COMPARATOR_BY_TIME.compare(stealCandidate, best) < 0) {
+-                    return stealingFrom.localQueue.pollEdf();
+-                }
++        // Lands start - work conserving scheduling
++        // look at every runner rather than a single one, otherwise overdue
++        // regions can be missed while this thread waits or goes idle
++        final TickThreadRunner victim = this.findStealVictim(runner, best, now);
++        if (victim != null) {
++            // note: the owner may concurrently remove from its queue to run intermediate
++            //       tasks, so this can be null even though we just peeked an element
++            final ScheduledState stolen = victim.localQueue.pollEdf();
++            if (stolen != null) {
++                return stolen;
+             }
+         }
++        // Lands end - work conserving scheduling
+ 
+         if (best != null) {
+             return bestIsLocal ? runner.localQueue.pollEdf() : globalQueue.poll();
+@@ -372,24 +372,76 @@ public final class AffinitySchedulerThreadPool extends Scheduler {
+         return null;
+     }
+ 
+-    private void insertFresh(final ScheduledState task) {
+-        final TickThreadRunner[] runners = this.runners;
++    // Lands start - work conserving scheduling
++    /**
++     * Finds the runner whose queue head should be stolen. If the thief has other work, then only tasks past the steal
++     * threshold and more urgent than that work qualify. If the thief would otherwise go idle, any queued task does.
++     */
++    @Nullable
++    private TickThreadRunner findStealVictim(final TickThreadRunner thief, final @Nullable ScheduledState best, final long now) {
++        TickThreadRunner victim = null;
++        ScheduledState earliest = best;
+ 
+-        for (final TickThreadRunner runner : runners) {
+-            // if task is linked, don't insert to queues
+-            if (runner.linked == task.tick) return;
++        for (final TickThreadRunner other : this.runners) {
++            if (other == thief) continue;
++
++            final ScheduledState candidate = other.localQueue.peekEdf();
++            if (candidate == null || (best != null && !candidate.isStealable(now))) continue;
++
++            if (earliest == null || TICK_COMPARATOR_BY_TIME.compare(candidate, earliest) < 0) {
++                earliest = candidate;
++                victim = other;
++            }
+         }
+ 
+-        // iterate all idle threads, not just the first one
++        return victim;
++    }
++
++    @Nullable
++    private TickThreadRunner pollIdleRunner() {
+         for (int i = this.idleThreads.nextSetBit(0); i >= 0; i = this.idleThreads.nextSetBit(i + 1)) {
+-            final TickThreadRunner runner = runners[i];
++            final TickThreadRunner runner = this.runners[i];
+             if (runner.linked == null) {
+-                // push to idle thread
+                 this.idleThreads.clear(i);
+-                runner.acceptTask(task);
++                return runner;
++            }
++        }
++        return null;
++    }
++
++    /**
++     * Hands queued tasks over to idle runners. Idle runners are parked and never poll, so without this they would only
++     * be used again once a new region is created, even if this runner has more work than it can handle.
++     */
++    private void offloadToIdle(final TickThreadRunner runner) {
++        while (!this.idleThreads.isEmpty() && runner.localQueue.size() != 0) {
++            final TickThreadRunner idle = this.pollIdleRunner();
++            if (idle == null) {
+                 return;
+             }
++
++            // only the owner removes from its queue without the schedule lock, and we are the owner
++            idle.acceptTask(runner.localQueue.pollEdf());
+         }
++    }
++    // Lands end - work conserving scheduling
++
++    private void insertFresh(final ScheduledState task) {
++        final TickThreadRunner[] runners = this.runners;
++
++        for (final TickThreadRunner runner : runners) {
++            // if task is linked, don't insert to queues
++            if (runner.linked == task.tick) return;
++        }
++
++        // Lands start - work conserving scheduling
++        final TickThreadRunner idle = this.pollIdleRunner();
++        if (idle != null) {
++            // push to idle thread
++            idle.acceptTask(task);
++            return;
++        }
++        // Lands end - work conserving scheduling
+ 
+         // add to queue, will be picked up later
+         this.globalQueue.offer(task);
+@@ -427,6 +479,9 @@ public final class AffinitySchedulerThreadPool extends Scheduler {
+                 throw new IllegalStateException("Local queue must be drained before going idle. Currently " + s);
+             }
+         }
++        else {
++            this.offloadToIdle(runner); // Lands - work conserving scheduling
++        }
+ 
+         return ret;
+     }
+@@ -739,7 +794,7 @@ public final class AffinitySchedulerThreadPool extends Scheduler {
+                     // if we are linked, we have nothing to run except the 1 task
+                     // so we just don't try and run the rest, no point
+ 
+-                    if (adjustedForRunBuffer - System.nanoTime() > 0 && linked == null) {
++                    if (adjustedForRunBuffer - System.nanoTime() > 0 && linked == null && localQueue.size() != 0) { // Lands - don't copy empty queues
+                         boolean hasAnyTasks = false;
+ 
+                         // we have time, try and run through the rest of the queue
+diff --git a/io/papermc/paper/threadedregions/TickRegions.java b/io/papermc/paper/threadedregions/TickRegions.java
+index 36a367301f9ab156efa508bb33ef0819125ff300..1d6a96de53e6e38e679fe772ac4a0eb483ff90eb 100644
+--- a/io/papermc/paper/threadedregions/TickRegions.java
++++ b/io/papermc/paper/threadedregions/TickRegions.java
+@@ -63,12 +63,8 @@ public final class TickRegions implements ThreadedRegionizer.RegionCallbacks<Tic
+     private static int getTickThreads(final GlobalConfiguration.@NonNull ThreadedRegions config) {
+         int tickThreads;
+         if (config.threads <= 0) {
+-            tickThreads = OSNuma.getNativeInstance().getTotalCores() / 2;
+-            if (tickThreads <= 4) {
+-                tickThreads = 1;
+-            } else {
+-                tickThreads =  tickThreads / 4;
+-            }
++            // Lands - use half of the cores by default, the rest is left for chunk workers, networking and GC
++            tickThreads = Math.max(1, OSNuma.getNativeInstance().getTotalCores() / 2);
+         } else {
+             tickThreads = config.threads;
+         }
