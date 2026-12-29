@@ -1,0 +1,91 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Tue, 29 Dec 2026 16:18:17 +0000
+Subject: [PATCH] Lands - Reduce waypoint update overhead
+
+
+diff --git a/io/canvasmc/canvas/threadedregions/world/waypoints/RegionizedWaypointManager.java b/io/canvasmc/canvas/threadedregions/world/waypoints/RegionizedWaypointManager.java
+index aa39e474d76a3e80635814b7120d12a40aa389a1..49341d2cfe105177774ec25bf4764db07cd1ffd5 100644
+--- a/io/canvasmc/canvas/threadedregions/world/waypoints/RegionizedWaypointManager.java
++++ b/io/canvasmc/canvas/threadedregions/world/waypoints/RegionizedWaypointManager.java
+@@ -135,22 +135,26 @@ public class RegionizedWaypointManager extends ServerWaypointManager {
+         if (isLocatorBarDisabled()) return;
+         player.getBukkitEntity().taskScheduler.scheduleOrExecute((ServerPlayer entityPlayer) -> {
+             final Object2ObjectMap<WaypointTransmitter, WaypointTransmitter.Connection> map = player.canvas$activeWaypoints;
+-            // only contains null entries if has fewer callbacks than active waypoints
+-            final @Nullable Runnable[] callbacks = new Runnable[map.size()];
++            // Lands start - check ownership once per update, avoid allocations
++            TickThread.ensureTickThread(entityPlayer, "Cannot update waypoint connection async");
++            // only broken connections have callbacks, which is rare
++            java.util.@Nullable List<Runnable> callbacks = null;
+ 
+-            int idx = 0;
+-            for (final Map.Entry<WaypointTransmitter, WaypointTransmitter.Connection> entry : map.object2ObjectEntrySet()) {
++            // note: the entry is reused by the iterator
++            for (final Map.Entry<WaypointTransmitter, WaypointTransmitter.Connection> entry : it.unimi.dsi.fastutil.objects.Object2ObjectMaps.fastIterable(map)) {
+                 final Runnable callback = updateConnection(entityPlayer, entry.getKey(), entry.getValue());
+                 if (callback != null) {
+-                    callbacks[idx] = callback;
+-                    idx++;
++                    if (callbacks == null) callbacks = new java.util.ArrayList<>();
++                    callbacks.add(callback);
+                 }
+             }
+ 
+-            for (final Runnable callback : callbacks) {
+-                if (callback == null) break;
+-                callback.run();
++            if (callbacks != null) {
++                for (final Runnable callback : callbacks) {
++                    callback.run();
++                }
+             }
++            // Lands end - check ownership once per update, avoid allocations
+ 
+             for (final WaypointTransmitter waypoint : waypoints) {
+                 if (!map.containsKey(waypoint)) {
+@@ -244,7 +248,7 @@ public class RegionizedWaypointManager extends ServerWaypointManager {
+         final ServerPlayer player, final WaypointTransmitter waypoint, final WaypointTransmitter.Connection connection
+     ) {
+         if (player == waypoint) return null;
+-        TickThread.ensureTickThread(player, "Cannot update waypoint connection async");
++        // Lands - check ownership once per update, callers must have checked that this thread owns the player
+ 
+         final Object2ObjectMap<WaypointTransmitter, WaypointTransmitter.Connection> map = player.canvas$activeWaypoints;
+ 
+diff --git a/net/minecraft/world/waypoints/WaypointTransmitter.java b/net/minecraft/world/waypoints/WaypointTransmitter.java
+index 654d48de383eefbb489a810b83a02dff0c8887c5..3d0e57a832d20f46cedc99e3fa4cfb1fe1dfabf8 100644
+--- a/net/minecraft/world/waypoints/WaypointTransmitter.java
++++ b/net/minecraft/world/waypoints/WaypointTransmitter.java
+@@ -52,6 +52,13 @@ public interface WaypointTransmitter extends Waypoint {
+ 
+     static boolean isChunkVisible(final ChunkPos chunkPos, final ServerPlayer receiver) {
+         if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(receiver)) return false; // Canvas - region threading - if isn't current tick thread, not visible
++        // Lands start - check ownership once per update
++        return isChunkVisibleUnchecked(chunkPos, receiver);
++    }
++
++    // note: must only be called if the current thread owns the receiver
++    private static boolean isChunkVisibleUnchecked(final ChunkPos chunkPos, final ServerPlayer receiver) {
++        // Lands end - check ownership once per update
+         // Paper start - rewrite chunk system
+         final ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.PlayerChunkLoaderData playerChunkLoader = ((ca.spottedleaf.moonrise.patches.chunk_system.player.ChunkSystemServerPlayer)receiver).moonrise$getChunkLoader();
+         return playerChunkLoader != null && playerChunkLoader.getSentChunksRaw().contains(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(chunkPos));
+@@ -107,7 +114,7 @@ public interface WaypointTransmitter extends Waypoint {
+         @Override
+         public boolean isBroken() {
+             return WaypointTransmitter.doesSourceIgnoreReceiver(this.source, this.receiver)
+-                || WaypointTransmitter.isChunkVisible(this.source.chunkPosition(), this.receiver)
++                || WaypointTransmitter.isChunkVisibleUnchecked(this.source.chunkPosition(), this.receiver) // Lands - check ownership once per update; RegionizedWaypointManager guarantees it
+                 || !WaypointTransmitter.isReallyFar(this.source, this.receiver);
+         }
+ 
+@@ -216,7 +223,7 @@ public interface WaypointTransmitter extends Waypoint {
+         public boolean isBroken() {
+             return WaypointTransmitter.ChunkConnection.super.isBroken()
+                 || WaypointTransmitter.doesSourceIgnoreReceiver(this.source, this.receiver)
+-                || WaypointTransmitter.isChunkVisible(this.lastPosition, this.receiver);
++                || WaypointTransmitter.isChunkVisibleUnchecked(this.lastPosition, this.receiver); // Lands - check ownership once per update; RegionizedWaypointManager guarantees it
+         }
+     }
+ }
