@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Tue, 29 Dec 2026 23:31:54 +0000
+Subject: [PATCH] Lands - Only check sections in range for nearest POI
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java b/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java
+index c7f35d32d49b606fd103860b0efd1f8bedbee804..14367a14c0676d9ff519f0725aea88f4ac0e68cf 100644
+--- a/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java
++++ b/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java
+@@ -423,11 +423,13 @@ public final class PoiAccess {
+             return load;
+         }
+ 
+-        if (poiChunk.isEmpty()) {
+-            return false;
+-        }
+-
+-        for (int sectionY = minSecY; sectionY <= maxSecY; ++sectionY) {
++        // Lands start - only check sections in range, and don't iterate all of them twice
++        // sections outside of this are further away than maxDistanceSquared
++        final int maxDistanceY = maxDistanceSquared >= (double)(1 << 24) ? 1 << 12 : (int)Math.ceil(Math.sqrt(maxDistanceSquared));
++        final int fromSecY = maxDistanceY == 1 << 12 ? minSecY : Math.max(minSecY, (spy - maxDistanceY) >> 4);
++        final int toSecY = maxDistanceY == 1 << 12 ? maxSecY : Math.min(maxSecY, (spy + maxDistanceY) >> 4);
++        for (int sectionY = fromSecY; sectionY <= toSecY; ++sectionY) {
++            // Lands end - only check sections in range, and don't iterate all of them twice
+             final PoiSection poiSection = poiChunk.getSection(sectionY);
+             if (poiSection == null || poiSection.byType.isEmpty()) {
+                 continue;
