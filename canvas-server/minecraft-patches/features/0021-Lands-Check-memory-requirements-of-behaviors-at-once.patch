@@ -1,0 +1,834 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Wed, 30 Dec 2026 00:06:54 +0000
+Subject: [PATCH] Lands - Check memory requirements of behaviors at once
+
+
+diff --git a/net/minecraft/world/entity/ai/Brain.java b/net/minecraft/world/entity/ai/Brain.java
+index 8f58e99b5d16594fdfde15b7be5ea9d7ba2db8ec..a56d4f64b7da6a7f3cbe1fe5d8caaeb6e869cf01 100644
+--- a/net/minecraft/world/entity/ai/Brain.java
++++ b/net/minecraft/world/entity/ai/Brain.java
+@@ -55,6 +55,98 @@ public class Brain<E extends LivingEntity> {
+     private Set<Activity> coreActivities = Set.of();
+     private final Set<Activity> activeActivities = new io.canvasmc.canvas.util.map.ActivityBitSet();
+     // Leaf end - Replace brain maps with optimized collection
++    // Lands start - check memory requirements at once
++    private static final MemorySlot<?>[] EMPTY_SLOT_ARRAY = {};
++    private static final Sensor<?>[] EMPTY_SENSOR_ARRAY = {};
++    private static final net.minecraft.world.entity.ai.memory.MemoryRequirements[] EMPTY_REQUIREMENTS_ARRAY = {};
++    // by MemoryModuleType#lands$id, must be updated together with the slots
++    private long registeredMemories0;
++    private long registeredMemories1;
++    private long presentMemories0;
++    private long presentMemories1;
++    private boolean mayHaveExpiringMemories = true;
++    // flat views of the maps above, null when they need to be rebuilt
++    private MemorySlot<?> @Nullable [] memorySlotArray;
++    private Sensor<? super E> @Nullable [] sensorArray;
++    private io.canvasmc.canvas.util.map.BehaviorControlArraySet<? super E> @Nullable [] allBehaviors;
++    // bits for the first 64 entries of allBehaviors which may have running behaviors
++    private long runningBehaviorSets;
++    // for each set in activeBehaviors, the bit in runningBehaviorSets
++    private long[] activeBehaviorSetBits = it.unimi.dsi.fastutil.longs.LongArrays.EMPTY_ARRAY;
++    // for each behavior of all sets in activeBehaviors
++    private net.minecraft.world.entity.ai.memory.MemoryRequirements[] activeBehaviorRequirements = EMPTY_REQUIREMENTS_ARRAY;
++
++    public boolean lands$matches(final net.minecraft.world.entity.ai.memory.MemoryRequirements requirements) {
++        final long present0 = this.presentMemories0;
++        final long present1 = this.presentMemories1;
++        final long registered0 = this.registeredMemories0;
++        final long registered1 = this.registeredMemories1;
++        return ((requirements.present0() & ~present0)
++            | (requirements.present1() & ~present1)
++            | (requirements.absent0() & (present0 | ~registered0))
++            | (requirements.absent1() & (present1 | ~registered1))
++            | (requirements.registered0() & ~registered0)
++            | (requirements.registered1() & ~registered1)) == 0L;
++    }
++
++    private void lands$setPresent(final MemoryModuleType<?> type, final boolean present) {
++        final int id = type.lands$id;
++        if (id < Long.SIZE) {
++            this.presentMemories0 = present ? this.presentMemories0 | (1L << id) : this.presentMemories0 & ~(1L << id);
++        } else if (id < 2 * Long.SIZE) {
++            this.presentMemories1 = present ? this.presentMemories1 | (1L << id) : this.presentMemories1 & ~(1L << id);
++        }
++    }
++
++    /**
++     * Whether the memory is registered without a value, false if that's unknown
++     */
++    private boolean lands$isKnownAbsent(final MemoryModuleType<?> type) {
++        final int id = type.lands$id;
++        if (id < Long.SIZE) {
++            return (this.registeredMemories0 & ~this.presentMemories0 & (1L << id)) != 0L;
++        }
++        return id < 2 * Long.SIZE && (this.registeredMemories1 & ~this.presentMemories1 & (1L << id)) != 0L;
++    }
++
++    private io.canvasmc.canvas.util.map.BehaviorControlArraySet<? super E>[] lands$getAllBehaviors() {
++        io.canvasmc.canvas.util.map.BehaviorControlArraySet<? super E>[] ret = this.allBehaviors;
++        if (ret == null) {
++            final List<Set<BehaviorControl<? super E>>> list = new java.util.ArrayList<>();
++            for (final Map<Activity, Set<BehaviorControl<? super E>>> byActivity : this.availableBehaviorsByPriority.values()) {
++                list.addAll(byActivity.values());
++            }
++            this.allBehaviors = ret = list.toArray(EMPTY_BEHAVIOR_ARRAY);
++            this.runningBehaviorSets = 0L;
++            for (int i = 0, len = Math.min(ret.length, Long.SIZE); i < len; ++i) {
++                if (ret[i].running()) {
++                    this.runningBehaviorSets |= 1L << i;
++                }
++            }
++        }
++        return ret;
++    }
++
++    private void lands$updateActiveBehaviors() {
++        final io.canvasmc.canvas.util.map.BehaviorControlArraySet<? super E>[] all = this.lands$getAllBehaviors();
++        final io.canvasmc.canvas.util.map.BehaviorControlArraySet<? super E>[] active = this.activeBehaviors;
++        final long[] setBits = new long[active.length];
++        final List<net.minecraft.world.entity.ai.memory.MemoryRequirements> requirements = new java.util.ArrayList<>();
++        for (int i = 0; i < active.length; ++i) {
++            for (int j = 0, len = Math.min(all.length, Long.SIZE); j < len; ++j) {
++                if (all[j] == active[i]) {
++                    setBits[i] = 1L << j;
++                    break;
++                }
++            }
++            for (int j = 0, size = active[i].size(); j < size; ++j) {
++                requirements.add(active[i].raw()[j].lands$getMemoryRequirements());
++            }
++        }
++        this.activeBehaviorSetBits = setBits;
++        this.activeBehaviorRequirements = requirements.toArray(EMPTY_REQUIREMENTS_ARRAY);
++    }
++    // Lands end - check memory requirements at once
+     private Activity defaultActivity = Activity.IDLE;
+     private long lastScheduleUpdate = -9999L;
+     // Canvas start - optimize brain
+@@ -124,7 +216,19 @@ public class Brain<E extends LivingEntity> {
+     }
+ 
+     private void registerMemory(final MemoryModuleType<?> memoryType) {
+-        this.memories.putIfAbsent(memoryType, MemorySlot.create());
++        // Lands start - check memory requirements at once
++        if (this.memories.containsKey(memoryType)) {
++            return;
++        }
++        this.memories.put(memoryType, MemorySlot.create());
++        this.memorySlotArray = null;
++        final int id = memoryType.lands$id;
++        if (id < Long.SIZE) {
++            this.registeredMemories0 |= 1L << id;
++        } else if (id < 2 * Long.SIZE) {
++            this.registeredMemories1 |= 1L << id;
++        }
++        // Lands end - check memory requirements at once
+         this.lithium$onMemoryModified(); // Canvas - optimize brain
+     }
+ 
+@@ -176,6 +280,7 @@ public class Brain<E extends LivingEntity> {
+ 
+     public void clearMemories() {
+         this.memories.values().forEach(MemorySlot::clear);
++        this.presentMemories0 = this.presentMemories1 = 0L; // Lands - check memory requirements at once
+         this.availableBehaviorsByPriorityArray = EMPTY_MAP_ARRAY; // Leaf - Replace brain maps with optimized collection
+         this.activeBehaviors = EMPTY_BEHAVIOR_ARRAY; // Leaf - Replace brain maps with optimized collection
+         this.lithium$onMemoryModified(); // Canvas - optimize brain
+@@ -190,6 +295,7 @@ public class Brain<E extends LivingEntity> {
+             }
+             // Canvas end - optimize brain
+             slot.clear();
++            this.lands$setPresent(type, false); // Lands - check memory requirements at once
+         }
+     }
+ 
+@@ -228,6 +334,7 @@ public class Brain<E extends LivingEntity> {
+                 }
+                 // Canvas end - optimize brain
+                 slot.clear();
++                this.lands$setPresent(type, false); // Lands - check memory requirements at once
+             } else {
+                 // Canvas start - optimize brain
+                 if (slot.hasValue() == (value == null)) {
+@@ -235,6 +342,10 @@ public class Brain<E extends LivingEntity> {
+                 }
+                 // Canvas end - optimize brain
+                 slot.set(value, tileToLive);
++                // Lands start - check memory requirements at once
++                this.lands$setPresent(type, true);
++                this.mayHaveExpiringMemories = true;
++                // Lands end - check memory requirements at once
+             }
+         }
+     }
+@@ -253,6 +364,7 @@ public class Brain<E extends LivingEntity> {
+                 }
+                 // Canvas end - optimize brain
+                 slot.clear();
++                this.lands$setPresent(type, false); // Lands - check memory requirements at once
+             } else {
+                 // Canvas start - optimize brain
+                 if (slot.hasValue() == (value == null)) {
+@@ -260,15 +372,18 @@ public class Brain<E extends LivingEntity> {
+                 }
+                 // Canvas end - optimize brain
+                 slot.set(value);
++                this.lands$setPresent(type, true); // Lands - check memory requirements at once
+             }
+         }
+     }
+ 
+     public <U> Optional<U> getMemory(final MemoryModuleType<U> type) {
++        if (this.lands$isKnownAbsent(type)) return Optional.empty(); // Lands - check memory requirements at once
+         return Optional.ofNullable(this.getMemorySlot(type).value());
+     }
+ 
+     public <U> @Nullable Optional<U> getMemoryInternal(final MemoryModuleType<U> type) {
++        if (this.lands$isKnownAbsent(type)) return Optional.empty(); // Lands - check memory requirements at once
+         MemorySlot<U> slot = this.getMemorySlotIfPresent(type);
+         return slot == null ? null : Optional.ofNullable(slot.value());
+     }
+@@ -291,6 +406,7 @@ public class Brain<E extends LivingEntity> {
+     }
+ 
+     public boolean checkMemory(final MemoryModuleType<?> type, final MemoryStatus status) {
++        if (this.lands$isKnownAbsent(type)) return status != MemoryStatus.VALUE_PRESENT; // Lands - check memory requirements at once
+         MemorySlot<?> slot = this.getMemorySlotIfPresent(type);
+         return slot != null
+             && (
+@@ -422,12 +538,14 @@ public class Brain<E extends LivingEntity> {
+                 .computeIfAbsent(activity, key -> new io.canvasmc.canvas.util.map.BehaviorControlArraySet<>()) // Leaf - Replace brain maps with optimized collection
+                 .add(behavior);
+         }
++        this.allBehaviors = null; // Lands - check memory requirements at once
+         if (this.activeBehaviors != EMPTY_BEHAVIOR_ARRAY) this.activeBehaviors = EMPTY_BEHAVIOR_ARRAY; // Leaf - Replace brain maps with optimized collection
+     }
+ 
+     @VisibleForTesting
+     public void removeAllBehaviors() {
+         this.availableBehaviorsByPriority.clear();
++        this.allBehaviors = null; // Lands - check memory requirements at once
+         this.availableBehaviorsByPriorityArray = EMPTY_MAP_ARRAY; // Leaf - Replace brain maps with optimized collection
+         this.activeBehaviors = EMPTY_BEHAVIOR_ARRAY; // Leaf - Replace brain maps with optimized collection
+     }
+@@ -444,42 +562,58 @@ public class Brain<E extends LivingEntity> {
+     }
+ 
+     private void tickSensors(final ServerLevel level, final E body) {
+-        for (Sensor<? super E> sensor : this.sensors.values()) {
++        // Lands start - check memory requirements at once
++        Sensor<? super E>[] sensors = this.sensorArray;
++        if (sensors == null) {
++            this.sensorArray = sensors = (Sensor<? super E>[])this.sensors.values().toArray(EMPTY_SENSOR_ARRAY); // only modified by the constructor
++        }
++        for (Sensor<? super E> sensor : sensors) {
++            // Lands end - check memory requirements at once
+             sensor.tick(level, body);
+         }
+     }
+ 
+     private void forgetOutdatedMemories() {
+-        // Canvas start - optimize brain
+-        this.memories.values().forEach(slot -> {
+-            boolean b = slot.canExpire(); // canExpire implies hasValue
+-            if (b) {
++        // Lands start - check memory requirements at once
++        if (!this.mayHaveExpiringMemories) {
++            return;
++        }
++        MemorySlot<?>[] slots = this.memorySlotArray;
++        if (slots == null) {
++            this.memorySlotArray = slots = this.memories.values().toArray(EMPTY_SLOT_ARRAY);
++        }
++        boolean hasExpiring = false;
++        boolean expired = false;
++        for (final MemorySlot<?> slot : slots) {
++            if (slot.canExpire()) { // canExpire implies hasValue
+                 slot.tick();
+-                if (!slot.hasValue()) {
++                if (slot.hasValue()) {
++                    hasExpiring = true;
++                } else {
+                     // Expired memory was deleted during tick
+-                    this.lithium$onMemoryModified();
++                    expired = true;
++                    this.lithium$onMemoryModified(); // Canvas - optimize brain
+                 }
+             }
+-        });
+-        // Canvas end - optimize brain
++        }
++        this.mayHaveExpiringMemories = hasExpiring;
++        if (expired) {
++            for (final Entry<MemoryModuleType<?>, MemorySlot<?>> entry : this.memories.entrySet()) {
++                this.lands$setPresent(entry.getKey(), entry.getValue().hasValue());
++            }
++        }
++        // Lands end - check memory requirements at once
+     }
+ 
+     public void stopAll(final ServerLevel level, final E body) {
+         // Leaf start - optimize brain
+-        if (this.availableBehaviorsByPriorityArray.length != this.availableBehaviorsByPriority.size()) {
+-            this.availableBehaviorsByPriorityArray = this.availableBehaviorsByPriority.values().toArray(EMPTY_MAP_ARRAY);
+-        }
+-        for (Map<Activity, Set<BehaviorControl<? super E>>> map : availableBehaviorsByPriorityArray) {
+-            var map1 = (io.canvasmc.canvas.util.map.ActivityArrayMap<Set<BehaviorControl<? super E>>>) map;
+-            for (int index = 0, size = map1.size(); index < size; index++) {
+-                var behaviorControls = (io.canvasmc.canvas.util.map.BehaviorControlArraySet<? super E>) map1.v[index];
+-                var behaviorControlsRaw = behaviorControls.raw();
+-                for (int i = 0, size1 = behaviorControls.size(); i < size1; i++) {
+-                    BehaviorControl<? super E> behaviorControl = behaviorControlsRaw[i];
+-                    if (behaviorControl.getStatus() == Behavior.Status.RUNNING) {
+-                        behaviorControl.doStop(level, body, body.level().getGameTime());
+-                        behaviorControls.dec();
+-                    }
++        for (var behaviorControls : this.lands$getAllBehaviors()) { // Lands - check memory requirements at once
++            var behaviorControlsRaw = behaviorControls.raw();
++            for (int i = 0, size1 = behaviorControls.size(); i < size1; i++) {
++                BehaviorControl<? super E> behaviorControl = behaviorControlsRaw[i];
++                if (behaviorControl.getStatus() == Behavior.Status.RUNNING) {
++                    behaviorControl.doStop(level, body, body.level().getGameTime());
++                    behaviorControls.dec();
+                 }
+             }
+         }
+@@ -511,15 +645,23 @@ public class Brain<E extends LivingEntity> {
+                 }
+             }
+             activeBehaviors = it.unimi.dsi.fastutil.objects.ObjectArrays.setLength(list.elements(), list.size());
++            this.lands$updateActiveBehaviors(); // Lands - check memory requirements at once
+         }
++        // Lands start - check memory requirements at once
++        final net.minecraft.world.entity.ai.memory.MemoryRequirements[] requirements = this.activeBehaviorRequirements;
++        final long[] setBits = this.activeBehaviorSetBits;
++        int behaviorIndex = -1;
++        // Lands end - check memory requirements at once
+         for (int index = 0, size = activeBehaviors.length; index < size; index++) {
+             if (index >= activeBehaviors.length) break; // Canvas - ensure bounds are kept, odd race condition that makes activeBehaviors empty during iteration of this
+             var behaviorControls = activeBehaviors[index];
+             var behaviorControlsRaw = behaviorControls.raw();
+             for (int i = 0, size1 = behaviorControls.size(); i < size1; i++) {
++                if (!this.lands$matches(requirements[++behaviorIndex])) continue; // Lands - check memory requirements at once
+                 BehaviorControl<? super E> behaviorControl = behaviorControlsRaw[i];
+                 if (behaviorControl.getStatus() == Behavior.Status.STOPPED) {
+                     if (behaviorControl.tryStart(level, body, time)) {
++                        this.runningBehaviorSets |= setBits[index]; // Lands - check memory requirements at once
+                         behaviorControls.inc();
+                     }
+                 }
+@@ -531,26 +673,35 @@ public class Brain<E extends LivingEntity> {
+     private void tickEachRunningBehavior(final ServerLevel level, final E body) {
+         long timestamp = level.getGameTime();
+ 
++        // Lands start - check memory requirements at once
++        final io.canvasmc.canvas.util.map.BehaviorControlArraySet<? super E>[] all = this.lands$getAllBehaviors();
++        for (long bits = this.runningBehaviorSets; bits != 0L; bits &= bits - 1L) {
++            final io.canvasmc.canvas.util.map.BehaviorControlArraySet<? super E> behaviors = all[Long.numberOfTrailingZeros(bits)];
++            this.tickRunningBehaviors(behaviors, level, body, timestamp);
++            if (!behaviors.running() && all == this.allBehaviors) {
++                this.runningBehaviorSets &= ~Long.lowestOneBit(bits);
++            }
++        }
++        for (int i = Long.SIZE; i < all.length; ++i) {
++            this.tickRunningBehaviors(all[i], level, body, timestamp);
++        }
++    }
++
++    private void tickRunningBehaviors(
++        final io.canvasmc.canvas.util.map.BehaviorControlArraySet<? super E> behaviorControls, final ServerLevel level, final E body, final long timestamp
++    ) {
++        // Lands end - check memory requirements at once
+         // Leaf start - optimize brain
+-        if (this.availableBehaviorsByPriorityArray.length != this.availableBehaviorsByPriority.size()) {
+-            this.availableBehaviorsByPriorityArray = this.availableBehaviorsByPriority.values().toArray(new Map[0]);
+-        }
+-        for (Map<Activity, Set<BehaviorControl<? super E>>> map : availableBehaviorsByPriorityArray) {
+-            var map1 = (io.canvasmc.canvas.util.map.ActivityArrayMap<Set<BehaviorControl<? super E>>>) map;
+-            for (int index = 0, size = map1.size(); index < size; index++) {
+-                var behaviorControls = (io.canvasmc.canvas.util.map.BehaviorControlArraySet<? super E>) map1.v[index];
+-                if (!behaviorControls.running()) {
+-                    continue;
+-                }
+-                BehaviorControl<? super E>[] behaviorControlsRaw = behaviorControls.raw();
+-                for (int i = 0, size1 = behaviorControls.size(); i < size1; i++) {
+-                    BehaviorControl<? super E> behaviorControl = behaviorControlsRaw[i];
+-                    if (behaviorControl.getStatus() == Behavior.Status.RUNNING) {
+-                        behaviorControl.tickOrStop(level, body, timestamp);
+-                        if (behaviorControl.getStatus() == Behavior.Status.STOPPED) {
+-                            behaviorControls.dec();
+-                        }
+-                    }
++        if (!behaviorControls.running()) {
++            return;
++        }
++        BehaviorControl<? super E>[] behaviorControlsRaw = (BehaviorControl<? super E>[])behaviorControls.raw();
++        for (int i = 0, size1 = behaviorControls.size(); i < size1; i++) {
++            BehaviorControl<? super E> behaviorControl = behaviorControlsRaw[i];
++            if (behaviorControl.getStatus() == Behavior.Status.RUNNING) {
++                behaviorControl.tickOrStop(level, body, timestamp);
++                if (behaviorControl.getStatus() == Behavior.Status.STOPPED) {
++                    behaviorControls.dec();
+                 }
+             }
+         }
+diff --git a/net/minecraft/world/entity/ai/behavior/Behavior.java b/net/minecraft/world/entity/ai/behavior/Behavior.java
+index 924a15c126990dfc7f11bc4450826b38843471d8..03c5ed5f62fce767128a5f02fa58f2fce8138908 100644
+--- a/net/minecraft/world/entity/ai/behavior/Behavior.java
++++ b/net/minecraft/world/entity/ai/behavior/Behavior.java
+@@ -16,8 +16,7 @@ public abstract class Behavior<E extends LivingEntity> implements BehaviorContro
+     private final int minDuration;
+     private final int maxDuration;
+     private final String configKey; // Paper - configurable behavior tick rate and timings
+-    private long lithium$cachedMemoryModCount = -1; // Canvas - optimize brain
+-    private boolean lithium$cachedHasRequiredMemoryState; // Canvas - optimize brain
++    private final net.minecraft.world.entity.ai.memory.MemoryRequirements lands$memoryRequirements; // Lands - check memory requirements at once
+ 
+     public Behavior(final Map<MemoryModuleType<?>, MemoryStatus> entryCondition) {
+         this(entryCondition, DEFAULT_DURATION);
+@@ -30,7 +29,10 @@ public abstract class Behavior<E extends LivingEntity> implements BehaviorContro
+     public Behavior(final Map<MemoryModuleType<?>, MemoryStatus> entryCondition, final int minDuration, final int maxDuration) {
+         this.minDuration = minDuration;
+         this.maxDuration = maxDuration;
+-        this.entryCondition = new it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap<>(entryCondition); // Canvas - optimize brain
++        // Lands start - check memory requirements at once
++        this.entryCondition = entryCondition;
++        this.lands$memoryRequirements = net.minecraft.world.entity.ai.memory.MemoryRequirements.of(entryCondition.entrySet());
++        // Lands end - check memory requirements at once
+         // Paper start - configurable behavior tick rate and timings
+         String key = this.getClass().getName();
+         int lastSeparator = key.lastIndexOf('.');
+@@ -53,13 +55,18 @@ public abstract class Behavior<E extends LivingEntity> implements BehaviorContro
+ 
+     @Override
+     public final boolean tryStart(final ServerLevel level, final E body, final long timestamp) {
++        // Lands start - check the memories before looking up the config
++        if (!this.hasRequiredMemories(body)) {
++            return false;
++        }
++        // Lands end - check the memories before looking up the config
+         // Paper start - configurable behavior tick rate and timings
+         int tickRate = java.util.Objects.requireNonNullElse(level.paperConfig().tickRates.behavior.get(body.getType(), this.configKey), -1);
+         if (tickRate > -1 && timestamp < this.endTimestamp + tickRate) {
+             return false;
+         }
+         // Paper end - configurable behavior tick rate and timings
+-        if (this.hasRequiredMemories(body) && this.checkExtraStartConditions(level, body)) {
++        if (this.checkExtraStartConditions(level, body)) { // Lands - check the memories before looking up the config
+             this.status = Behavior.Status.RUNNING;
+             int duration = this.minDuration + level.getRandom().nextInt(this.maxDuration + 1 - this.minDuration);
+             this.endTimestamp = timestamp + duration;
+@@ -111,25 +118,15 @@ public abstract class Behavior<E extends LivingEntity> implements BehaviorContro
+         return this.getClass().getSimpleName();
+     }
+ 
+-    protected boolean hasRequiredMemories(final E body) {
+-        // Canvas start - optimize brain
+-        net.minecraft.world.entity.ai.Brain<?> brain = body.getBrain();
+-        long modCount = brain.lithium$getMemoryValueModCount();
+-        if (this.lithium$cachedMemoryModCount == modCount) {
+-            return this.lithium$cachedHasRequiredMemoryState;
+-        }
+-        this.lithium$cachedMemoryModCount = modCount;
+-
+-        it.unimi.dsi.fastutil.objects.ObjectIterator<it.unimi.dsi.fastutil.objects.Reference2ObjectMap.Entry<net.minecraft.world.entity.ai.memory.MemoryModuleType<?>, net.minecraft.world.entity.ai.memory.MemoryStatus>> fastIterator = ((it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap<net.minecraft.world.entity.ai.memory.MemoryModuleType<?>, net.minecraft.world.entity.ai.memory.MemoryStatus>) this.entryCondition).reference2ObjectEntrySet().fastIterator();
+-        while (fastIterator.hasNext()) {
+-            it.unimi.dsi.fastutil.objects.Reference2ObjectMap.Entry<MemoryModuleType<?>, MemoryStatus> entry = fastIterator.next();
+-            if (!brain.checkMemory(entry.getKey(), entry.getValue())) {
+-                return this.lithium$cachedHasRequiredMemoryState = false;
+-            }
+-        }
++    // Lands start - check memory requirements at once
++    @Override
++    public final net.minecraft.world.entity.ai.memory.MemoryRequirements lands$getMemoryRequirements() {
++        return this.lands$memoryRequirements;
++    }
++    // Lands end - check memory requirements at once
+ 
+-        return this.lithium$cachedHasRequiredMemoryState = true;
+-        // Canvas end - optimize brain
++    protected boolean hasRequiredMemories(final E body) {
++        return this.lands$memoryRequirements.test(body.getBrain()); // Lands - check memory requirements at once
+     }
+ 
+     public enum Status {
+diff --git a/net/minecraft/world/entity/ai/behavior/BehaviorControl.java b/net/minecraft/world/entity/ai/behavior/BehaviorControl.java
+index e8d41e9ec02de957f6b745582c239048e079580a..dc44a6dfd99837a51acd10fa1b6981e532f9b165 100644
+--- a/net/minecraft/world/entity/ai/behavior/BehaviorControl.java
++++ b/net/minecraft/world/entity/ai/behavior/BehaviorControl.java
+@@ -17,4 +17,13 @@ public interface BehaviorControl<E extends LivingEntity> {
+     void doStop(ServerLevel level, E body, long timestamp);
+ 
+     String debugString();
++
++    // Lands start - check memory requirements at once
++    /**
++     * Requirements without which {@link #tryStart} always fails and doesn't have any side effects
++     */
++    default net.minecraft.world.entity.ai.memory.MemoryRequirements lands$getMemoryRequirements() {
++        return net.minecraft.world.entity.ai.memory.MemoryRequirements.NONE;
++    }
++    // Lands end - check memory requirements at once
+ }
+diff --git a/net/minecraft/world/entity/ai/behavior/GateBehavior.java b/net/minecraft/world/entity/ai/behavior/GateBehavior.java
+index a76d24f89f2ffeee05081b85442d482c012b94b4..f57cf6985adc346e296366afb2f8edddf418d9f6 100644
+--- a/net/minecraft/world/entity/ai/behavior/GateBehavior.java
++++ b/net/minecraft/world/entity/ai/behavior/GateBehavior.java
+@@ -5,7 +5,6 @@ import java.util.HashSet;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Set;
+-import java.util.Map.Entry;
+ import java.util.function.Consumer;
+ import java.util.stream.Collectors;
+ import java.util.stream.Stream;
+@@ -20,6 +19,7 @@ public class GateBehavior<E extends LivingEntity> implements BehaviorControl<E>
+     private final GateBehavior.OrderPolicy orderPolicy;
+     private final GateBehavior.RunningPolicy runningPolicy;
+     private final ShufflingList<BehaviorControl<? super E>> behaviors = new ShufflingList<>();
++    private final net.minecraft.world.entity.ai.memory.MemoryRequirements lands$memoryRequirements; // Lands - check memory requirements at once
+     private Behavior.Status status = Behavior.Status.STOPPED;
+ 
+     public GateBehavior(
+@@ -30,6 +30,7 @@ public class GateBehavior<E extends LivingEntity> implements BehaviorControl<E>
+         final List<Pair<? extends BehaviorControl<? super E>, Integer>> behaviors
+     ) {
+         this.entryCondition = entryCondition;
++        this.lands$memoryRequirements = net.minecraft.world.entity.ai.memory.MemoryRequirements.of(entryCondition.entrySet()); // Lands - check memory requirements at once
+         this.exitErasedMemories = exitErasedMemories;
+         this.orderPolicy = orderPolicy;
+         this.runningPolicy = runningPolicy;
+@@ -53,16 +54,15 @@ public class GateBehavior<E extends LivingEntity> implements BehaviorControl<E>
+     }
+ 
+     private boolean hasRequiredMemories(final E body) {
+-        for (Entry<MemoryModuleType<?>, MemoryStatus> entry : this.entryCondition.entrySet()) {
+-            MemoryModuleType<?> memoryType = entry.getKey();
+-            MemoryStatus requiredStatus = entry.getValue();
+-            if (!body.getBrain().checkMemory(memoryType, requiredStatus)) {
+-                return false;
+-            }
+-        }
++        return this.lands$memoryRequirements.test(body.getBrain()); // Lands - check memory requirements at once
++    }
+ 
+-        return true;
++    // Lands start - check memory requirements at once
++    @Override
++    public final net.minecraft.world.entity.ai.memory.MemoryRequirements lands$getMemoryRequirements() {
++        return this.lands$memoryRequirements;
+     }
++    // Lands end - check memory requirements at once
+ 
+     @Override
+     public final boolean tryStart(final ServerLevel level, final E body, final long timestamp) {
+@@ -79,7 +79,7 @@ public class GateBehavior<E extends LivingEntity> implements BehaviorControl<E>
+     @Override
+     public final void tickOrStop(final ServerLevel level, final E body, final long timestamp) {
+         // Paper start - Perf: Remove streams from hot code
+-        for (final BehaviorControl<? super E> behavior : this.behaviors) {
++        for (int i = 0, size = this.behaviors.size(); i < size; ++i) { final BehaviorControl<? super E> behavior = this.behaviors.get(i); // Lands - avoid iterators
+             if (behavior.getStatus() == Behavior.Status.RUNNING) {
+                 behavior.tickOrStop(level, body, timestamp);
+             }
+@@ -87,7 +87,7 @@ public class GateBehavior<E extends LivingEntity> implements BehaviorControl<E>
+         // Paper end - Perf: Remove streams from hot code
+         // Canvas start - remove streams
+         boolean hasRunningTask = false;
+-        for (final BehaviorControl<? super E> behavior : this.behaviors) {
++        for (int i = 0, size = this.behaviors.size(); i < size; ++i) { final BehaviorControl<? super E> behavior = this.behaviors.get(i); // Lands - avoid iterators
+             if (behavior.getStatus() == Behavior.Status.RUNNING) {
+                 hasRunningTask = true;
+                 break;
+@@ -104,7 +104,7 @@ public class GateBehavior<E extends LivingEntity> implements BehaviorControl<E>
+     public final void doStop(final ServerLevel level, final E body, final long timestamp) {
+         this.status = Behavior.Status.STOPPED;
+         // Paper start - Perf: Remove streams from hot code
+-        for (final BehaviorControl<? super E> behavior : this.behaviors) {
++        for (int i = 0, size = this.behaviors.size(); i < size; ++i) { final BehaviorControl<? super E> behavior = this.behaviors.get(i); // Lands - avoid iterators
+             if (behavior.getStatus() == Behavior.Status.RUNNING) {
+                 behavior.doStop(level, body, timestamp);
+             }
+@@ -147,7 +147,7 @@ public class GateBehavior<E extends LivingEntity> implements BehaviorControl<E>
+             public <E extends LivingEntity> void apply(
+                 final ShufflingList<BehaviorControl<? super E>> behaviors, final ServerLevel level, final E body, final long timestamp
+             ) {
+-                for (final BehaviorControl<? super E> behavior : behaviors) {
++                for (int i = 0, size = behaviors.size(); i < size; ++i) { final BehaviorControl<? super E> behavior = behaviors.get(i); // Lands - avoid iterators
+                     if (behavior.getStatus() == Behavior.Status.STOPPED && behavior.tryStart(level, body, timestamp)) {
+                         break;
+                     }
+@@ -161,7 +161,7 @@ public class GateBehavior<E extends LivingEntity> implements BehaviorControl<E>
+             public <E extends LivingEntity> void apply(
+                 final ShufflingList<BehaviorControl<? super E>> behaviors, final ServerLevel level, final E body, final long timestamp
+             ) {
+-                for (final BehaviorControl<? super E> behavior : behaviors) {
++                for (int i = 0, size = behaviors.size(); i < size; ++i) { final BehaviorControl<? super E> behavior = behaviors.get(i); // Lands - avoid iterators
+                     if (behavior.getStatus() == Behavior.Status.STOPPED) {
+                         behavior.tryStart(level, body, timestamp);
+                     }
+diff --git a/net/minecraft/world/entity/ai/behavior/ShufflingList.java b/net/minecraft/world/entity/ai/behavior/ShufflingList.java
+index 78bd076ed72e83483c77dd09ceca56a73696d150..abaaca9593b6a02ad7083d47b48f701c9f6c0f9f 100644
+--- a/net/minecraft/world/entity/ai/behavior/ShufflingList.java
++++ b/net/minecraft/world/entity/ai/behavior/ShufflingList.java
+@@ -40,6 +40,16 @@ public class ShufflingList<U> implements Iterable<U> {
+         return this;
+     }
+ 
++    // Lands start - avoid iterators
++    public int size() {
++        return this.entries.size();
++    }
++
++    public U get(final int index) {
++        return this.entries.get(index).data;
++    }
++    // Lands end - avoid iterators
++
+     public Stream<U> stream() {
+         return this.entries.stream().map(ShufflingList.WeightedEntry::getData);
+     }
+diff --git a/net/minecraft/world/entity/ai/behavior/declarative/BehaviorBuilder.java b/net/minecraft/world/entity/ai/behavior/declarative/BehaviorBuilder.java
+index b3f11434b1ce5a6b74c9f47b300f811c6bb55655..5548b91b18d7048910a9f9f1b9eb96fdbe762edb 100644
+--- a/net/minecraft/world/entity/ai/behavior/declarative/BehaviorBuilder.java
++++ b/net/minecraft/world/entity/ai/behavior/declarative/BehaviorBuilder.java
+@@ -39,7 +39,19 @@ public class BehaviorBuilder<E extends LivingEntity, M> implements App<BehaviorB
+         final Function<BehaviorBuilder.Instance<E>, ? extends App<BehaviorBuilder.Mu<E>, Trigger<E>>> builder
+     ) {
+         final BehaviorBuilder.TriggerWithResult<E, Trigger<E>> resolvedBuilder = get((App<BehaviorBuilder.Mu<E>, Trigger<E>>)builder.apply(instance()));
++        // Lands start - check memory requirements at once
++        final java.util.List<java.util.Map.Entry<MemoryModuleType<?>, net.minecraft.world.entity.ai.memory.MemoryStatus>> conditions = new java.util.ArrayList<>();
++        resolvedBuilder.lands$collectLeadingConditions(conditions);
++        final net.minecraft.world.entity.ai.memory.MemoryRequirements memoryRequirements = net.minecraft.world.entity.ai.memory.MemoryRequirements.of(conditions);
++        // Lands end - check memory requirements at once
+         return new OneShot<E>() {
++            // Lands start - check memory requirements at once
++            @Override
++            public net.minecraft.world.entity.ai.memory.MemoryRequirements lands$getMemoryRequirements() {
++                return memoryRequirements;
++            }
++            // Lands end - check memory requirements at once
++
+             @Override
+             public boolean trigger(final ServerLevel level, final E body, final long timestamp) {
+                 Trigger<E> trigger = resolvedBuilder.tryTrigger(level, body, timestamp);
+@@ -122,6 +134,13 @@ public class BehaviorBuilder<E extends LivingEntity, M> implements App<BehaviorB
+ 
+         private Constant(final A a, final Supplier<String> debugString) {
+             super(new BehaviorBuilder.TriggerWithResult<E, A>() {
++                // Lands start - check memory requirements at once
++                @Override
++                public boolean lands$collectLeadingConditions(final java.util.List<java.util.Map.Entry<MemoryModuleType<?>, net.minecraft.world.entity.ai.memory.MemoryStatus>> out) {
++                    return true;
++                }
++                // Lands end - check memory requirements at once
++
+                 @Override
+                 public A tryTrigger(final ServerLevel level, final E body, final long timestamp) {
+                     return a;
+@@ -185,6 +204,14 @@ public class BehaviorBuilder<E extends LivingEntity, M> implements App<BehaviorB
+                 final BehaviorBuilder.TriggerWithResult<E, A> aTrigger = BehaviorBuilder.get(a);
+                 final BehaviorBuilder.TriggerWithResult<E, Function<A, R>> fTrigger = BehaviorBuilder.get(function);
+                 return BehaviorBuilder.create(new BehaviorBuilder.TriggerWithResult<E, R>() {
++                    // Lands start - check memory requirements at once
++                    @Override
++                    public boolean lands$collectLeadingConditions(final java.util.List<java.util.Map.Entry<MemoryModuleType<?>, net.minecraft.world.entity.ai.memory.MemoryStatus>> out) {
++                        if (aTrigger.lands$collectLeadingConditions(out)) fTrigger.lands$collectLeadingConditions(out);
++                        return false;
++                    }
++                    // Lands end - check memory requirements at once
++
+                     @Override
+                     public R tryTrigger(final ServerLevel level, final E body, final long timestamp) {
+                         A ra = (A)aTrigger.tryTrigger(level, body, timestamp);
+@@ -221,6 +248,14 @@ public class BehaviorBuilder<E extends LivingEntity, M> implements App<BehaviorB
+         public <T, R> BehaviorBuilder<E, R> map(final Function<? super T, ? extends R> func, final App<BehaviorBuilder.Mu<E>, T> ts) {
+             final BehaviorBuilder.TriggerWithResult<E, T> tTrigger = BehaviorBuilder.get(ts);
+             return BehaviorBuilder.create(new BehaviorBuilder.TriggerWithResult<E, R>() {
++                // Lands start - check memory requirements at once
++                @Override
++                public boolean lands$collectLeadingConditions(final java.util.List<java.util.Map.Entry<MemoryModuleType<?>, net.minecraft.world.entity.ai.memory.MemoryStatus>> out) {
++                    tTrigger.lands$collectLeadingConditions(out);
++                    return false;
++                }
++                // Lands end - check memory requirements at once
++
+                 @Override
+                 public R tryTrigger(final ServerLevel level, final E body, final long timestamp) {
+                     T t = tTrigger.tryTrigger(level, body, timestamp);
+@@ -252,6 +287,14 @@ public class BehaviorBuilder<E extends LivingEntity, M> implements App<BehaviorB
+             final BehaviorBuilder.TriggerWithResult<E, B> bTrigger = BehaviorBuilder.get(b);
+             final BehaviorBuilder.TriggerWithResult<E, BiFunction<A, B, R>> fTrigger = BehaviorBuilder.get(func);
+             return BehaviorBuilder.create(new BehaviorBuilder.TriggerWithResult<E, R>() {
++                // Lands start - check memory requirements at once
++                @Override
++                public boolean lands$collectLeadingConditions(final java.util.List<java.util.Map.Entry<MemoryModuleType<?>, net.minecraft.world.entity.ai.memory.MemoryStatus>> out) {
++                    if (aTrigger.lands$collectLeadingConditions(out) && bTrigger.lands$collectLeadingConditions(out)) fTrigger.lands$collectLeadingConditions(out);
++                    return false;
++                }
++                // Lands end - check memory requirements at once
++
+                 @Override
+                 public R tryTrigger(final ServerLevel level, final E body, final long timestamp) {
+                     A ra = aTrigger.tryTrigger(level, body, timestamp);
+@@ -301,6 +344,14 @@ public class BehaviorBuilder<E extends LivingEntity, M> implements App<BehaviorB
+             final BehaviorBuilder.TriggerWithResult<E, T3> t3Trigger = BehaviorBuilder.get(t3);
+             final BehaviorBuilder.TriggerWithResult<E, Function3<T1, T2, T3, R>> fTrigger = BehaviorBuilder.get(func);
+             return BehaviorBuilder.create(new BehaviorBuilder.TriggerWithResult<E, R>() {
++                // Lands start - check memory requirements at once
++                @Override
++                public boolean lands$collectLeadingConditions(final java.util.List<java.util.Map.Entry<MemoryModuleType<?>, net.minecraft.world.entity.ai.memory.MemoryStatus>> out) {
++                    if (t1Trigger.lands$collectLeadingConditions(out) && t2Trigger.lands$collectLeadingConditions(out) && t3Trigger.lands$collectLeadingConditions(out)) fTrigger.lands$collectLeadingConditions(out);
++                    return false;
++                }
++                // Lands end - check memory requirements at once
++
+                 @Override
+                 public R tryTrigger(final ServerLevel level, final E body, final long timestamp) {
+                     T1 r1 = t1Trigger.tryTrigger(level, body, timestamp);
+@@ -359,6 +410,14 @@ public class BehaviorBuilder<E extends LivingEntity, M> implements App<BehaviorB
+             final BehaviorBuilder.TriggerWithResult<E, Function4<T1, T2, T3, T4, R>> fTrigger = BehaviorBuilder.get(func);
+             return BehaviorBuilder.create(
+                 new BehaviorBuilder.TriggerWithResult<E, R>() {
++                    // Lands start - check memory requirements at once
++                    @Override
++                    public boolean lands$collectLeadingConditions(final java.util.List<java.util.Map.Entry<MemoryModuleType<?>, net.minecraft.world.entity.ai.memory.MemoryStatus>> out) {
++                        if (t1Trigger.lands$collectLeadingConditions(out) && t2Trigger.lands$collectLeadingConditions(out) && t3Trigger.lands$collectLeadingConditions(out) && t4Trigger.lands$collectLeadingConditions(out)) fTrigger.lands$collectLeadingConditions(out);
++                        return false;
++                    }
++                    // Lands end - check memory requirements at once
++
+                     @Override
+                     public R tryTrigger(final ServerLevel level, final E body, final long timestamp) {
+                         T1 r1 = t1Trigger.tryTrigger(level, body, timestamp);
+@@ -427,6 +486,14 @@ public class BehaviorBuilder<E extends LivingEntity, M> implements App<BehaviorB
+     private static final class PureMemory<E extends LivingEntity, F extends K1, Value> extends BehaviorBuilder<E, MemoryAccessor<F, Value>> {
+         private PureMemory(final MemoryCondition<F, Value> condition) {
+             super(new BehaviorBuilder.TriggerWithResult<E, MemoryAccessor<F, Value>>() {
++                // Lands start - check memory requirements at once
++                @Override
++                public boolean lands$collectLeadingConditions(final java.util.List<java.util.Map.Entry<MemoryModuleType<?>, net.minecraft.world.entity.ai.memory.MemoryStatus>> out) {
++                    out.add(java.util.Map.entry(condition.memory(), condition.condition()));
++                    return true;
++                }
++                // Lands end - check memory requirements at once
++
+                 @Override
+                 public @Nullable MemoryAccessor<F, Value> tryTrigger(final ServerLevel level, final E body, final long timestamp) {
+                     Brain<?> brain = body.getBrain();
+@@ -458,6 +525,17 @@ public class BehaviorBuilder<E extends LivingEntity, M> implements App<BehaviorB
+         Set<MemoryModuleType<?>> memories();
+ 
+         String debugString();
++
++        // Lands start - check memory requirements at once
++        /**
++         * Collects the memory conditions which are evaluated before anything that may have side effects.
++         *
++         * @return whether conditions evaluated after this one may be collected as well
++         */
++        default boolean lands$collectLeadingConditions(final java.util.List<java.util.Map.Entry<MemoryModuleType<?>, net.minecraft.world.entity.ai.memory.MemoryStatus>> out) {
++            return false;
++        }
++        // Lands end - check memory requirements at once
+     }
+ 
+     private static final class TriggerWrapper<E extends LivingEntity> extends BehaviorBuilder<E, Unit> {
+diff --git a/net/minecraft/world/entity/ai/goal/GoalSelector.java b/net/minecraft/world/entity/ai/goal/GoalSelector.java
+index 42f9d8de22731ffdd112db56e3d147ed43596f54..24822497a29f1dffeba499387d79c91bb47555fb 100644
+--- a/net/minecraft/world/entity/ai/goal/GoalSelector.java
++++ b/net/minecraft/world/entity/ai/goal/GoalSelector.java
+@@ -80,6 +80,7 @@ public class GoalSelector {
+     }
+ 
+     public void tick() {
++        if (this.availableGoals.isEmpty() && this.lockedFlags.isEmpty()) return; // Lands - brain mobs have no goals
+         for (WrappedGoal goal : this.availableGoals) {
+             if (goal.isRunning() && (goalContainsAnyFlags(goal, this.goalTypes) || !goal.canContinueToUse())) { // Paper - Perf: optimize goal types by removing streams
+                 goal.stop();
+diff --git a/net/minecraft/world/entity/ai/memory/MemoryModuleType.java b/net/minecraft/world/entity/ai/memory/MemoryModuleType.java
+index 0f8ce0274801a7ea4a2e463519c387e1bd8fc1ef..7e95b30c32578b61dd0308d0caede9f435cc3cd2 100644
+--- a/net/minecraft/world/entity/ai/memory/MemoryModuleType.java
++++ b/net/minecraft/world/entity/ai/memory/MemoryModuleType.java
+@@ -30,6 +30,7 @@ import net.minecraft.world.level.pathfinder.Path;
+ import net.minecraft.world.phys.Vec3;
+ 
+ public class MemoryModuleType<U> {
++    private static final java.util.concurrent.atomic.AtomicInteger NEXT_ID = new java.util.concurrent.atomic.AtomicInteger(); // Lands - check memory requirements at once
+     public static final MemoryModuleType<Void> DUMMY = register("dummy");
+     public static final MemoryModuleType<GlobalPos> HOME = register("home", GlobalPos.CODEC);
+     public static final MemoryModuleType<GlobalPos> JOB_SITE = register("job_site", GlobalPos.CODEC);
+@@ -150,6 +151,9 @@ public class MemoryModuleType<U> {
+     public static final MemoryModuleType<BlockPos> BREEZE_JUMP_TARGET = register("breeze_jump_target", BlockPos.CODEC);
+     public static final MemoryModuleType<Unit> BREEZE_LEAVING_WATER = register("breeze_leaving_water", Unit.CODEC);
+     private final Optional<Codec<ExpirableValue<U>>> codec;
++    // Lands start - check memory requirements at once
++    public final int lands$id = NEXT_ID.getAndIncrement(); // only valid until restart, not the registry id
++    // Lands end - check memory requirements at once
+ 
+     @VisibleForTesting
+     public MemoryModuleType(final Optional<Codec<U>> codec) {
+diff --git a/net/minecraft/world/entity/ai/memory/MemoryRequirements.java b/net/minecraft/world/entity/ai/memory/MemoryRequirements.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..e6cd24b77820133d6c98a59b5c6a64ad896bafe9
+--- /dev/null
++++ b/net/minecraft/world/entity/ai/memory/MemoryRequirements.java
+@@ -0,0 +1,56 @@
++package net.minecraft.world.entity.ai.memory;
++
++import java.util.Collection;
++import java.util.List;
++import java.util.Map;
++import java.util.concurrent.ConcurrentHashMap;
++import net.minecraft.world.entity.ai.Brain;
++
++/**
++ * Which memories have to be present, absent or registered, stored as bits of {@link MemoryModuleType#lands$id}. This
++ * allows checking all of them at once. Instances are shared, as each villager has the same behaviors.
++ */
++public record MemoryRequirements(
++    long present0, long present1, long absent0, long absent1, long registered0, long registered1, List<Map.Entry<MemoryModuleType<?>, MemoryStatus>> untracked
++) {
++    /**
++     * Memory types with a higher id are only possible if plugins add more of them, those are looked up instead
++     */
++    public static final int MAX_TRACKED = 2 * Long.SIZE;
++    private static final Map<MemoryRequirements, MemoryRequirements> SHARED = new ConcurrentHashMap<>();
++    public static final MemoryRequirements NONE = of(List.of());
++
++    public static MemoryRequirements of(final Collection<? extends Map.Entry<MemoryModuleType<?>, MemoryStatus>> conditions) {
++        final long[] bits = new long[6];
++        final List<Map.Entry<MemoryModuleType<?>, MemoryStatus>> untracked = new java.util.ArrayList<>();
++        for (final Map.Entry<MemoryModuleType<?>, MemoryStatus> condition : conditions) {
++            final int id = condition.getKey().lands$id;
++            if (id >= MAX_TRACKED) {
++                untracked.add(Map.entry(condition.getKey(), condition.getValue()));
++                continue;
++            }
++            final int offset = switch (condition.getValue()) {
++                case VALUE_PRESENT -> 0;
++                case VALUE_ABSENT -> 2;
++                case REGISTERED -> 4;
++            };
++            bits[offset + (id >>> 6)] |= 1L << id;
++        }
++        final MemoryRequirements ret = new MemoryRequirements(bits[0], bits[1], bits[2], bits[3], bits[4], bits[5], List.copyOf(untracked));
++        final MemoryRequirements shared = SHARED.putIfAbsent(ret, ret);
++        return shared == null ? ret : shared;
++    }
++
++    public boolean test(final Brain<?> brain) {
++        return brain.lands$matches(this) && (this.untracked.isEmpty() || this.testUntracked(brain));
++    }
++
++    private boolean testUntracked(final Brain<?> brain) {
++        for (final Map.Entry<MemoryModuleType<?>, MemoryStatus> condition : this.untracked) {
++            if (!brain.checkMemory(condition.getKey(), condition.getValue())) {
++                return false;
++            }
++        }
++        return true;
++    }
++}
