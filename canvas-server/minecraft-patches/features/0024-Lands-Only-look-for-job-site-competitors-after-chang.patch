@@ -1,0 +1,189 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Tue, 29 Dec 2026 23:31:58 +0000
+Subject: [PATCH] Lands - Only look for job site competitors after changes
+
+
+diff --git a/net/minecraft/world/entity/ai/Brain.java b/net/minecraft/world/entity/ai/Brain.java
+index a56d4f64b7da6a7f3cbe1fe5d8caaeb6e869cf01..17765b405140a624edcd31e9a6f9364ac22ecfd3 100644
+--- a/net/minecraft/world/entity/ai/Brain.java
++++ b/net/minecraft/world/entity/ai/Brain.java
+@@ -55,6 +55,24 @@ public class Brain<E extends LivingEntity> {
+     private Set<Activity> coreActivities = Set.of();
+     private final Set<Activity> activeActivities = new io.canvasmc.canvas.util.map.ActivityBitSet();
+     // Leaf end - Replace brain maps with optimized collection
++    // Lands start - only look for job site competitors after changes
++    private long nearestEntitiesVersion;
++
++    /**
++     * Changes each time the nearest living entities are updated
++     */
++    public long lands$getNearestEntitiesVersion() {
++        return this.nearestEntitiesVersion;
++    }
++
++    private void lands$onMemorySet(final MemoryModuleType<?> type, final Object oldValue, final Object newValue) {
++        if (type == MemoryModuleType.NEAREST_LIVING_ENTITIES) {
++            ++this.nearestEntitiesVersion;
++        } else if (type == MemoryModuleType.JOB_SITE && !newValue.equals(oldValue)) {
++            net.minecraft.world.entity.ai.behavior.JobSiteClaims.onChange();
++        }
++    }
++    // Lands end - only look for job site competitors after changes
+     // Lands start - check memory requirements at once
+     private static final MemorySlot<?>[] EMPTY_SLOT_ARRAY = {};
+     private static final Sensor<?>[] EMPTY_SENSOR_ARRAY = {};
+@@ -341,11 +359,13 @@ public class Brain<E extends LivingEntity> {
+                     this.lithium$onMemoryModified();
+                 }
+                 // Canvas end - optimize brain
++                final U oldValue = slot.value(); // Lands - only look for job site competitors after changes
+                 slot.set(value, tileToLive);
+                 // Lands start - check memory requirements at once
+                 this.lands$setPresent(type, true);
+                 this.mayHaveExpiringMemories = true;
+                 // Lands end - check memory requirements at once
++                this.lands$onMemorySet(type, oldValue, value); // Lands - only look for job site competitors after changes
+             }
+         }
+     }
+@@ -371,8 +391,10 @@ public class Brain<E extends LivingEntity> {
+                     this.lithium$onMemoryModified();
+                 }
+                 // Canvas end - optimize brain
++                final U oldValue = slot.value(); // Lands - only look for job site competitors after changes
+                 slot.set(value);
+                 this.lands$setPresent(type, true); // Lands - check memory requirements at once
++                this.lands$onMemorySet(type, oldValue, value); // Lands - only look for job site competitors after changes
+             }
+         }
+     }
+diff --git a/net/minecraft/world/entity/ai/behavior/JobSiteClaims.java b/net/minecraft/world/entity/ai/behavior/JobSiteClaims.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..fe5b01aa68117f210b3801b7beb6703211b64e40
+--- /dev/null
++++ b/net/minecraft/world/entity/ai/behavior/JobSiteClaims.java
+@@ -0,0 +1,26 @@
++package net.minecraft.world.entity.ai.behavior;
++
++import java.util.concurrent.atomic.AtomicLong;
++
++/**
++ * Tracks when anything changed that may cause two villagers to claim the same job site: a villager getting a job site,
++ * a changed profession, or a new POI. Villagers only need to look for competitors again after one of those.
++ * <p>
++ * This is shared by all regions, changes are rare compared to the checks. It must be updated after the change was made,
++ * and read before looking for competitors.
++ */
++public final class JobSiteClaims {
++
++    private static final AtomicLong VERSION = new AtomicLong();
++
++    private JobSiteClaims() {
++    }
++
++    public static long version() {
++        return VERSION.get();
++    }
++
++    public static void onChange() {
++        VERSION.getAndIncrement();
++    }
++}
+diff --git a/net/minecraft/world/entity/ai/behavior/PoiCompetitorScan.java b/net/minecraft/world/entity/ai/behavior/PoiCompetitorScan.java
+index 53131c1b8d5562f9a1b45dfab4fdbdd37b655139..e5a7d17ee7bd84140e28dc0d9feff59786463e5b 100644
+--- a/net/minecraft/world/entity/ai/behavior/PoiCompetitorScan.java
++++ b/net/minecraft/world/entity/ai/behavior/PoiCompetitorScan.java
+@@ -13,17 +13,29 @@ import net.minecraft.world.entity.npc.villager.VillagerProfession;
+ 
+ public class PoiCompetitorScan {
+     public static BehaviorControl<Villager> create() {
++        // Lands start - only look for job site competitors after changes
++        // state of the last scan that didn't find any competitors, this behavior is created for each villager
++        final long[] lastScan = {-1L, -1L};
++        // Lands end - only look for job site competitors after changes
+         return BehaviorBuilder.create(
+             i -> i.group(i.present(MemoryModuleType.JOB_SITE), i.present(MemoryModuleType.NEAREST_LIVING_ENTITIES))
+                 .apply(
+                     i,
+                     (jobSite, nearestEntities) -> (level, body, timestamp) -> {
++                        // Lands start - only look for job site competitors after changes
++                        final long claimsVersion = JobSiteClaims.version();
++                        final long nearestEntitiesVersion = body.getBrain().lands$getNearestEntitiesVersion();
++                        if (lastScan[0] == claimsVersion && lastScan[1] == nearestEntitiesVersion) {
++                            return true;
++                        }
++                        // Lands end - only look for job site competitors after changes
+                         GlobalPos pos = i.get(jobSite);
+                         // Folia start - region threading
+                         if (pos.dimension() != level.dimension() || !ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(level, pos.pos())) {
+                             return true;
+                         }
+                         // Folia end - region threading
++                        final boolean[] foundCompetitor = {false}; // Lands - only look for job site competitors after changes
+                         level.getPoiManager()
+                             .getType(pos.pos())
+                             .ifPresent(
+@@ -49,11 +61,18 @@ public class PoiCompetitorScan {
+                                         if (!competesForSameJobsite(pos, poiType, otherVillager)) {
+                                             continue;
+                                         }
++                                        foundCompetitor[0] = true; // Lands - only look for job site competitors after changes
+                                         winner = selectWinner(winner, otherVillager);
+                                     }
+                                 }
+                                 // Paper end - Improve performance of PoiCompetitorScan by unrolling stream
+                             );
++                        // Lands start - only look for job site competitors after changes
++                        if (!foundCompetitor[0]) {
++                            lastScan[0] = claimsVersion;
++                            lastScan[1] = nearestEntitiesVersion;
++                        }
++                        // Lands end - only look for job site competitors after changes
+                         return true;
+                     }
+                 )
+diff --git a/net/minecraft/world/entity/ai/village/poi/PoiSection.java b/net/minecraft/world/entity/ai/village/poi/PoiSection.java
+index 1af90b6ce500e0a07ccd07b66d30daf730f32822..cd87e0f36eb5715655a5bff440a775e228d1bf6f 100644
+--- a/net/minecraft/world/entity/ai/village/poi/PoiSection.java
++++ b/net/minecraft/world/entity/ai/village/poi/PoiSection.java
+@@ -69,6 +69,7 @@ public class PoiSection implements ca.spottedleaf.moonrise.patches.chunk_system.
+         if (this.add(record)) {
+             LOGGER.debug("Added POI of type {} @ {}", type.getRegisteredName(), blockPos);
+             this.setDirty.run();
++            net.minecraft.world.entity.ai.behavior.JobSiteClaims.onChange(); // Lands - only look for job site competitors after changes
+             return record;
+         } else {
+             return null;
+@@ -148,6 +149,7 @@ public class PoiSection implements ca.spottedleaf.moonrise.patches.chunk_system.
+             });
+             this.isValid = true;
+             this.setDirty.run();
++            net.minecraft.world.entity.ai.behavior.JobSiteClaims.onChange(); // Lands - only look for job site competitors after changes
+         }
+     }
+ 
+diff --git a/net/minecraft/world/entity/npc/villager/Villager.java b/net/minecraft/world/entity/npc/villager/Villager.java
+index dd293567aac419f21b445a52b597042be6baee8a..0216350dc37b9116adc0d566d41026a9078ed7ec 100644
+--- a/net/minecraft/world/entity/npc/villager/Villager.java
++++ b/net/minecraft/world/entity/npc/villager/Villager.java
+@@ -508,6 +508,7 @@ public class Villager extends AbstractVillager implements VillagerDataHolder, Re
+             this.setVillagerDataFinalized(true);
+             VillagerData villagerData = villagerDataOptional.orElseGet(Villager::createDefaultVillagerData);
+             this.entityData.set(DATA_VILLAGER_DATA, villagerData);
++            net.minecraft.world.entity.ai.behavior.JobSiteClaims.onChange(); // Lands - only look for job site competitors after changes
+         }
+ 
+         this.foodLevel = input.getByteOr("FoodLevel", (byte)0);
+@@ -566,6 +567,11 @@ public class Villager extends AbstractVillager implements VillagerDataHolder, Re
+         }
+ 
+         this.entityData.set(DATA_VILLAGER_DATA, data);
++        // Lands start - only look for job site competitors after changes
++        if (!currentData.profession().equals(data.profession())) {
++            net.minecraft.world.entity.ai.behavior.JobSiteClaims.onChange();
++        }
++        // Lands end - only look for job site competitors after changes
+     }
+ 
+     @Override
