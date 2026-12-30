@@ -116,7 +116,7 @@ finish() {
   say "Updated to Canvas $(git log -1 --format='%h (%s)' HEAD^2)"
   echo "Test it before using it:"
   echo "  ./gradlew :canvas-server:test"
-  echo "  ./gradlew createPaperclipJar"
+  echo "  ./gradlew createLandsJar"
 }
 
 start() {

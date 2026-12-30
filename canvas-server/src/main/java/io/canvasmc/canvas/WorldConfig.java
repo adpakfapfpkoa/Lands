@@ -48,7 +48,7 @@ public class WorldConfig extends Part {
     // we have a logger internally here for level-config related things, and should not be used globally. the global
     // config class should be the logger publicly used
 
-    private static final Logger LOGGER = LoggerFactory.getLogger("CanvasWorlds");
+    private static final Logger LOGGER = LoggerFactory.getLogger("LandsWorlds");
 
     private static final Path BASE_FILE = Path.of("config/canvas-worlds.yml").toAbsolutePath().normalize();
 
@@ -63,7 +63,7 @@ public class WorldConfig extends Part {
             reload();
         } catch (final Throwable thrown) {
             // we at least need to make sure this is logged
-            LOGGER.error("Couldn't load Canvas worlds default configuration", thrown);
+            LOGGER.error("Couldn't load Lands worlds default configuration", thrown);
             throw thrown;
         }
     }
@@ -96,16 +96,16 @@ public class WorldConfig extends Part {
                 }
             },
             Style.create()
-                .literal("Worlds default configuration file for CanvasMC").endLine()
+                .literal("Worlds default configuration file for Lands, a fork of CanvasMC").endLine()
                 .blank()
                 .wordWrap(
-                    "This is the defaults for the per-world configuration file for CanvasMC.",
+                    "This is the defaults for the per-world configuration file for Lands.",
                     "Each option can be overridden by the patch variant in each dimension folder. You are",
                     "free to modify, add, or remove comments as you please."
                 ).endLine()
                 .blank()
                 .wordWrap(
-                    "You may refresh this configuration at runtime using the \"/canvas reload\" command, however",
+                    "You may refresh this configuration at runtime using the \"/lands reload\" command, however",
                     "it is not recommended to do this during production, as this can cause issues like unexpected crashes",
                     "or unintended behavior."
                 ).endLine()
@@ -113,13 +113,13 @@ public class WorldConfig extends Part {
                 .wordWrap(
                     "All defaults for the options provided in this configuration are configured for upstream",
                     "compatibility over performance. You must do some manual configuration to get some of the performance",
-                    "benefits Canvas provides."
+                    "benefits Lands provides."
                 ).endLine()
                 .blank()
                 .wordWrap(
-                    "If you have questions about certain configuration options please reach out in our discord"
+                    "Most of these options are from Canvas and explained in its documentation"
                 ).endLine()
-                .literal("https://canvasmc.io/discord")
+                .literal("https://docs.canvasmc.io")
                 .compile(60)
         );
 
@@ -145,7 +145,7 @@ public class WorldConfig extends Part {
             BASE_FILE,
             WorldConfig::new,
             instance -> {
-                LOGGER.info("Loaded Canvas config patch for level {}", dimension.identifier());
+                LOGGER.info("Loaded Lands config patch for level {}", dimension.identifier());
 
                 result[0] = instance;
 

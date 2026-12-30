@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Wed, 30 Dec 2026 01:24:07 +0000
+Subject: [PATCH] Lands - Rebrand metrics
+
+
+diff --git a/src/main/java/com/destroystokyo/paper/Metrics.java b/src/main/java/com/destroystokyo/paper/Metrics.java
+index 211c945235dcb6b2e156748ab466b80981930d59..43a62bfd204b885fc725998a712a5dc400e80046 100644
+--- a/src/main/java/com/destroystokyo/paper/Metrics.java
++++ b/src/main/java/com/destroystokyo/paper/Metrics.java
+@@ -593,7 +593,7 @@ public class Metrics {
+             boolean logFailedRequests = config.getBoolean("logFailedRequests", false);
+             // Only start Metrics, if it's enabled in the config
+             if (config.getBoolean("enabled", true)) {
+-                Metrics metrics = new Metrics("Canvas", serverUUID, logFailedRequests, Bukkit.getLogger()); // Canvas - Rebrand
++                Metrics metrics = new Metrics("Lands", serverUUID, logFailedRequests, Bukkit.getLogger()); // Canvas - Rebrand
+ 
+                 metrics.addCustomChart(new Metrics.SimplePie("minecraft_version", () -> {
+                     String minecraftVersion = Bukkit.getVersion();
+@@ -609,7 +609,7 @@ public class Metrics {
+                     // Canvas start - Rebrand - new versioning schem for bstats
+                     io.papermc.paper.ServerBuildInfo buildInfo = io.papermc.paper.ServerBuildInfo.buildInfo();
+                     final int num = buildInfo.buildNumber().orElse(-1);
+-                    paperVersion = "Canvas-V3-" +
++                    paperVersion = "Lands-" +
+                         buildInfo.minecraftVersionName() + "-" +
+                         (num != -1 ? num : "DEV");
+                     // Canvas end - Rebrand - new versioning schem for bstats
+@@ -617,7 +617,7 @@ public class Metrics {
+                     paperVersion = "unknown";
+                 }
+                 // Canvas start - Rebrand
+-                metrics.addCustomChart(new Metrics.SimplePie("canvas_version", () -> paperVersion));
++                metrics.addCustomChart(new Metrics.SimplePie("lands_version", () -> paperVersion));
+                 final io.papermc.paper.configuration.GlobalConfiguration paperGlobal = io.papermc.paper.configuration.GlobalConfiguration.get();
+                 if (paperGlobal != null) {
+                     metrics.addCustomChart(new Metrics.SimplePie("scheduler_type", () -> paperGlobal.threadedRegions.scheduler.name()));

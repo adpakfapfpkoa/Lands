@@ -16,7 +16,7 @@ Test the result before using it:
 
 ```bash
 ./gradlew :canvas-server:test
-./gradlew createPaperclipJar
+./gradlew createLandsJar
 ```
 
 ## Keeping updates easy

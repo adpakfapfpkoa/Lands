@@ -1,0 +1,106 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Wed, 30 Dec 2026 01:24:07 +0000
+Subject: [PATCH] Lands - Rebrand commands
+
+
+diff --git a/io/canvasmc/canvas/commands/CanvasCommands.java b/io/canvasmc/canvas/commands/CanvasCommands.java
+index c777f4416680da6ec868a5bb40805e5075406f1f..7a8e8a63a449fbd949de5d3c9212b2160f98250d 100644
+--- a/io/canvasmc/canvas/commands/CanvasCommands.java
++++ b/io/canvasmc/canvas/commands/CanvasCommands.java
+@@ -107,6 +107,9 @@ public class CanvasCommands {
+         }
+ 
+         HelpCommand.constructHelpSystem(base, () -> this.subCommands);
+-        dispatcher.register(base);
++        // Lands start - rebrand
++        final com.mojang.brigadier.tree.LiteralCommandNode<CommandSourceStack> canvasCommand = dispatcher.register(base);
++        dispatcher.register(literal("lands").requires(base.getRequirement()).redirect(canvasCommand));
++        // Lands end - rebrand
+     }
+ }
+diff --git a/io/canvasmc/canvas/commands/HelpCommand.java b/io/canvasmc/canvas/commands/HelpCommand.java
+index 47f1d62d868ddddcf5aab05d82db48a44e14a3ac..e697aa8e3c9856b68cb9a5bc5622f7fb8318b6ea 100644
+--- a/io/canvasmc/canvas/commands/HelpCommand.java
++++ b/io/canvasmc/canvas/commands/HelpCommand.java
+@@ -48,7 +48,7 @@ public class HelpCommand {
+             audience instanceof CraftPlayer craftPlayer && CanvasCommands.permission("help").test(craftPlayer.getHandle().createCommandSourceStack())
+         ) {
+             // audience is a player and has "help" permissions
+-            craftPlayer.performCommand("canvas help");
++            craftPlayer.performCommand("lands help");
+         }
+         else {
+             audience.sendMessage(Component.text("You do not have the required permissions to run this command", NamedTextColor.RED));
+@@ -100,7 +100,7 @@ public class HelpCommand {
+         final TextComponent.Builder builder
+     ) {
+         builder.append(Component.text("----", SECONDARY, TextDecoration.BOLD))
+-            .append(Component.text("Canvas Commands", HEADER, TextDecoration.BOLD))
++            .append(Component.text("Lands Commands", HEADER, TextDecoration.BOLD))
+             .append(Component.text("----", SECONDARY, TextDecoration.BOLD))
+             .appendNewline();
+ 
+@@ -143,22 +143,22 @@ public class HelpCommand {
+                     Lists.asList(
+                         ActionButton.create(
+                             Component.text("Useful links"),
+-                            Component.text("A list of useful links for CanvasMC"),
++                            Component.text("A list of useful links for CanvasMC, which Lands is based on"),
+                             155,
+                             DialogAction.staticAction(ClickEvent.showDialog(Dialog.create(builder1 -> builder1.empty()
+                                 .base(
+                                     DialogBase.builder(
+                                         getGradientForCanvasTitled("Links")
+                                     ).body(List.of(DialogBody.plainMessage(
+-                                        Component.text("This is a list of all CanvasMCs important links. If you need support, join the CanvasMC discord server, linked below, and ask there. Do not ask in Paper's discord server!")
++                                        Component.text("Lands is a fork of CanvasMC. These are the links of CanvasMC, please don't ask for support for Lands there!")
+                                     ))).build()
+                                 ).type(
+                                     DialogType.multiAction(
+                                         List.of(
+                                             getLink("Discord", "https://canvasmc.io/discord/", "Click to open the discord server invite"),
+-                                            getLink("Website", "https://canvasmc.io/", "Click to open our website"),
++                                            getLink("Website", "https://canvasmc.io/", "Click to open the CanvasMC website"),
+                                             getLink("Source", "https://github.com/CraftCanvasMC/Canvas/", "Click to open the CanvasMC source repository"),
+-                                            getLink("Issues", "https://github.com/CraftCanvasMC/Canvas/issues/", "Click to open our issues page on our repository"),
++                                            getLink("Issues", "https://github.com/CraftCanvasMC/Canvas/issues/", "Click to open the CanvasMC issues page"),
+                                             getLink("Docs", "https://docs.canvasmc.io/canvas/introduction/", "Click to open Canvas' documentation"),
+                                             getLink("Modrinth", "https://modrinth.com/organization/canvasmc/", "Click to open Canvas' Modrinth org"),
+                                             ActionButton.builder(Component.text("Go back"))
+@@ -189,7 +189,7 @@ public class HelpCommand {
+ 
+         final TextComponent.Builder builder = Component.text()
+             .append(Component.text("----", SECONDARY, TextDecoration.BOLD))
+-            .append(Component.text("/canvas " + name, HEADER, TextDecoration.BOLD))
++            .append(Component.text("/lands " + name, HEADER, TextDecoration.BOLD))
+             .append(Component.text("----", SECONDARY, TextDecoration.BOLD))
+             .appendNewline()
+             .appendNewline();
+@@ -222,7 +222,7 @@ public class HelpCommand {
+         return subCommands.stream().map((subCommand) -> {
+             final String description = subCommand.getDescription();
+             final String name = subCommand.getName();
+-            final String baseCommand = subCommand.isAllowedSelfCommand() ? "/" + name : "/canvas " + name;
++            final String baseCommand = subCommand.isAllowedSelfCommand() ? "/" + name : "/lands " + name;
+             final String permission = "canvas.command." + name;
+ 
+             // if source doesn't have permission, don't show
+@@ -252,7 +252,7 @@ public class HelpCommand {
+                                 ),
+                                 DialogBody.plainMessage(
+                                     Component.text(
+-                                        subCommand.isAllowedSelfCommand() ? "You are able to use this outside of \"/canvas\"" : "This is strictly only a Canvas sub command",
++                                        subCommand.isAllowedSelfCommand() ? "You are able to use this outside of \"/lands\"" : "This is strictly only a Canvas sub command",
+                                         ACCENT
+                                     )
+                                 )
+@@ -276,7 +276,7 @@ public class HelpCommand {
+ 
+     private static Component getGradientForCanvasTitled(final String textContent) {
+         return Util.gradient(
+-            "CanvasMC - " + textContent,
++            "Lands - " + textContent,
+             style -> style.decorate(TextDecoration.BOLD),
+             TextColor.color(0xFF635BFF), TextColor.color(0xFFFF5CCF)
+         );
