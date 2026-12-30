@@ -1,0 +1,200 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Tue, 29 Dec 2026 23:31:25 +0000
+Subject: [PATCH] Lands - Calculate nearby entity distance and visibility once
+
+
+diff --git a/net/minecraft/world/entity/ai/memory/NearestVisibleLivingEntities.java b/net/minecraft/world/entity/ai/memory/NearestVisibleLivingEntities.java
+index c21f3ffed3df0aa9b6bfb74d4655d408dfecb4ad..0d16f47391733a066831cb3097b07732cdc8ebec 100644
+--- a/net/minecraft/world/entity/ai/memory/NearestVisibleLivingEntities.java
++++ b/net/minecraft/world/entity/ai/memory/NearestVisibleLivingEntities.java
+@@ -1,7 +1,6 @@
+ package net.minecraft.world.entity.ai.memory;
+ 
+ import com.google.common.collect.Iterables;
+-import it.unimi.dsi.fastutil.objects.Object2BooleanOpenHashMap;
+ import java.util.List;
+ import java.util.Optional;
+ import java.util.function.Predicate;
+@@ -15,17 +14,47 @@ public class NearestVisibleLivingEntities {
+     private static final NearestVisibleLivingEntities EMPTY = new NearestVisibleLivingEntities();
+     private final List<LivingEntity> nearbyEntities;
+     public final Predicate<LivingEntity> lineOfSightTest;
++    // Lands start - cache visibility by index
++    private static final byte VISIBLE = 1;
++    private static final byte NOT_VISIBLE = 2;
++    private final @org.jspecify.annotations.Nullable ServerLevel level;
++    private final @org.jspecify.annotations.Nullable LivingEntity body;
++    private byte @org.jspecify.annotations.Nullable [] visibility; // same order as nearbyEntities, 0 if not tested yet
++
++    /**
++     * Whether the entity at the index in {@link #nearbyEntities()} is visible
++     */
++    public boolean isVisible(final int index) {
++        byte[] visibility = this.visibility;
++        if (visibility == null) {
++            this.visibility = visibility = new byte[this.nearbyEntities.size()];
++        }
++        byte result = visibility[index];
++        if (result == 0) {
++            visibility[index] = result = Sensor.isEntityTargetable(this.level, this.body, this.nearbyEntities.get(index)) ? VISIBLE : NOT_VISIBLE;
++        }
++        return result == VISIBLE;
++    }
++
++    private boolean isVisible(final LivingEntity entity) {
++        final int index = this.nearbyEntities.indexOf(entity);
++        return index == -1 ? Sensor.isEntityTargetable(this.level, this.body, entity) : this.isVisible(index);
++    }
++    // Lands end - cache visibility by index
+ 
+     private NearestVisibleLivingEntities() {
+         this.nearbyEntities = List.of();
+         this.lineOfSightTest = ignored -> false;
++        this.level = null; this.body = null; // Lands - cache visibility by index
+     }
+ 
+     public NearestVisibleLivingEntities(final ServerLevel level, final LivingEntity body, final List<LivingEntity> livingEntities) {
+         this.nearbyEntities = livingEntities;
+-        Object2BooleanOpenHashMap<LivingEntity> cache = new Object2BooleanOpenHashMap<>(livingEntities.size());
+-        Predicate<LivingEntity> targetTest = targetEntity -> Sensor.isEntityTargetable(level, body, targetEntity);
+-        this.lineOfSightTest = otherEntity -> cache.computeIfAbsent(otherEntity, targetTest);
++        // Lands start - cache visibility by index
++        this.level = level;
++        this.body = body;
++        this.lineOfSightTest = this::isVisible;
++        // Lands end - cache visibility by index
+     }
+ 
+     public static NearestVisibleLivingEntities empty() {
+@@ -50,7 +79,7 @@ public class NearestVisibleLivingEntities {
+             // Check predicate first as it's likely cheaper than line of sight test
+             if (filter.test(entity)) {
+                 // Only do expensive line of sight check if other conditions pass
+-                if (this.lineOfSightTest.test(entity)) {
++                if (this.isVisible(i)) { // Lands - cache visibility by index
+                     // For SetLookAndInteract we can optimize further since distanceSq check
+                     // is already in the predicate - see if there's a chance to return early
+                     return Optional.of(entity);
+@@ -73,8 +102,11 @@ public class NearestVisibleLivingEntities {
+     // Leaf start - Optimize SetLookAndInteract and NearestVisibleLivingEntities
+     public List<LivingEntity> findWithList(Predicate<LivingEntity> predicate) {
+         it.unimi.dsi.fastutil.objects.ObjectList<LivingEntity> result = new it.unimi.dsi.fastutil.objects.ObjectArrayList<>();
+-        for (LivingEntity entity : this.nearbyEntities) {
+-            if (predicate.test(entity) && this.lineOfSightTest.test(entity)) {
++        // Lands start - cache visibility by index
++        for (int i = 0, size = this.nearbyEntities.size(); i < size; ++i) {
++            final LivingEntity entity = this.nearbyEntities.get(i);
++            if (predicate.test(entity) && this.isVisible(i)) {
++                // Lands end - cache visibility by index
+                 result.add(entity);
+             }
+         }
+@@ -83,12 +115,17 @@ public class NearestVisibleLivingEntities {
+     // Leaf end - Optimize SetLookAndInteract and NearestVisibleLivingEntities
+ 
+     public boolean contains(final LivingEntity targetEntity) {
+-        return this.nearbyEntities.contains(targetEntity) && this.lineOfSightTest.test(targetEntity);
++        // Lands start - cache visibility by index
++        final int index = this.nearbyEntities.indexOf(targetEntity);
++        return index != -1 && this.isVisible(index);
++        // Lands end - cache visibility by index
+     }
+ 
+     public boolean contains(final Predicate<LivingEntity> filter) {
+-        for (LivingEntity nearbyEntity : this.nearbyEntities) {
+-            if (filter.test(nearbyEntity) && this.lineOfSightTest.test(nearbyEntity)) {
++        // Lands start - cache visibility by index
++        for (int i = 0, size = this.nearbyEntities.size(); i < size; ++i) {
++            if (filter.test(this.nearbyEntities.get(i)) && this.isVisible(i)) {
++                // Lands end - cache visibility by index
+                 return true;
+             }
+         }
+diff --git a/net/minecraft/world/entity/ai/sensing/NearestLivingEntitySensor.java b/net/minecraft/world/entity/ai/sensing/NearestLivingEntitySensor.java
+index b516105ae8939739ee2b5c22322bd152b4fd5ec1..da32a2cccbcebd1c1c650d9c3e7436f75f05cbf3 100644
+--- a/net/minecraft/world/entity/ai/sensing/NearestLivingEntitySensor.java
++++ b/net/minecraft/world/entity/ai/sensing/NearestLivingEntitySensor.java
+@@ -1,7 +1,6 @@
+ package net.minecraft.world.entity.ai.sensing;
+ 
+ import com.google.common.collect.ImmutableSet;
+-import java.util.Comparator;
+ import java.util.List;
+ import java.util.Set;
+ import net.minecraft.server.level.ServerLevel;
+@@ -19,13 +18,52 @@ public class NearestLivingEntitySensor<T extends LivingEntity> extends Sensor<T>
+         AABB boundingBox = body.getBoundingBox().inflate(followRange, followRange, followRange);
+         // Canvas start - faster sorting
+         it.unimi.dsi.fastutil.objects.ObjectArrayList<LivingEntity> livingEntities = (it.unimi.dsi.fastutil.objects.ObjectArrayList<LivingEntity>) level.getEntitiesOfClass(LivingEntity.class, boundingBox, mob -> mob != body && mob.isAlive());
+-        livingEntities.unstableSort(Comparator.comparingDouble(body::distanceToSqr));
++        sortByDistance(livingEntities, body); // Lands - calculate each distance once
+         // Canvas end - faster sorting
+         Brain<?> brain = body.getBrain();
+         brain.setMemory(MemoryModuleType.NEAREST_LIVING_ENTITIES, livingEntities);
+         brain.setMemory(MemoryModuleType.NEAREST_VISIBLE_LIVING_ENTITIES, new NearestVisibleLivingEntities(level, body, livingEntities));
+     }
+ 
++    // Lands start - calculate each distance once
++    /**
++     * Stable sort, same result as sorting with {@code Comparator.comparingDouble(body::distanceToSqr)}
++     */
++    static void sortByDistance(final it.unimi.dsi.fastutil.objects.ObjectArrayList<LivingEntity> entities, final LivingEntity body) {
++        final int size = entities.size();
++        if (size < 2) {
++            return;
++        }
++
++        // sort by the distance rounded to float, with the index in the lower bits
++        final double[] distances = new double[size];
++        final long[] order = new long[size];
++        for (int i = 0; i < size; ++i) {
++            final double distance = body.distanceToSqr(entities.get(i));
++            distances[i] = distance;
++            order[i] = ((long)Float.floatToIntBits((float)distance) << 32) | i;
++        }
++        java.util.Arrays.sort(order);
++
++        // rounding keeps the order, except for different distances which are rounded to the same float
++        for (int i = 1; i < size; ++i) {
++            final long entry = order[i];
++            final double distance = distances[(int)entry];
++            int j = i - 1;
++            while (j >= 0 && distances[(int)order[j]] > distance) {
++                order[j + 1] = order[j];
++                --j;
++            }
++            order[j + 1] = entry;
++        }
++
++        final Object[] unsorted = entities.toArray();
++        for (int i = 0; i < size; ++i) {
++            entities.set(i, (LivingEntity)unsorted[(int)order[i]]);
++        }
++    }
++    // Lands end - calculate each distance once
++
+     @Override
+     public Set<MemoryModuleType<?>> requires() {
+         return ImmutableSet.of(MemoryModuleType.NEAREST_LIVING_ENTITIES, MemoryModuleType.NEAREST_VISIBLE_LIVING_ENTITIES);
+diff --git a/net/minecraft/world/entity/ai/sensing/VillagerBabiesSensor.java b/net/minecraft/world/entity/ai/sensing/VillagerBabiesSensor.java
+index 5988b2d9bf1ee21404b016b8e9891b56e829f82b..4070feed246cb1c2f2067098ae2f213b34db33fe 100644
+--- a/net/minecraft/world/entity/ai/sensing/VillagerBabiesSensor.java
++++ b/net/minecraft/world/entity/ai/sensing/VillagerBabiesSensor.java
+@@ -27,10 +27,14 @@ public class VillagerBabiesSensor extends Sensor<LivingEntity> {
+         ImmutableList.Builder<LivingEntity> babies = ImmutableList.builder();
+ 
+         // Inline and use single loop - copy from NearestVisibleLivingEntities#findAll and isVillagerBaby
+-        for (LivingEntity target : visibleEntities.nearbyEntities()) {
++        // Lands start - cache visibility by index
++        final java.util.List<LivingEntity> nearbyEntities = visibleEntities.nearbyEntities();
++        for (int i = 0, size = nearbyEntities.size(); i < size; ++i) {
++            final LivingEntity target = nearbyEntities.get(i);
++            // Lands end - cache visibility by index
+             if (target.getType() == EntityTypes.VILLAGER
+                 && target.isBaby()
+-                && visibleEntities.lineOfSightTest.test(target)) {
++                && visibleEntities.isVisible(i)) { // Lands - cache visibility by index
+                 babies.add(target);
+             }
+         }
