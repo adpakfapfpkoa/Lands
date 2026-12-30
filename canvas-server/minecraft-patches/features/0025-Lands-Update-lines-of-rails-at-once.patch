@@ -1,0 +1,96 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Wed, 30 Dec 2026 01:06:13 +0000
+Subject: [PATCH] Lands - Update lines of rails at once
+
+
+diff --git a/alternate/current/wire/LevelHelper.java b/alternate/current/wire/LevelHelper.java
+index dd533953f33aacfc91a8acad6c9a9d601df0bd86..0a833c12354cd7bd8b7240a03ea76445127093da 100644
+--- a/alternate/current/wire/LevelHelper.java
++++ b/alternate/current/wire/LevelHelper.java
+@@ -44,6 +44,7 @@ class LevelHelper {
+         if (state == prevState) {
+             return false;
+         }
++        ++level.getCurrentWorldData().lands$blockChanges; // Lands - update lines of rails at once
+ 
+         // notify clients of the BlockState change
+         level.getChunkSource().blockChanged(pos);
+diff --git a/io/papermc/paper/threadedregions/RegionizedWorldData.java b/io/papermc/paper/threadedregions/RegionizedWorldData.java
+index e2b0229548d4a5f687e25ee282f4114a93c89045..fe206737d07e3975e4552eea1c634ceb4662cfe3 100644
+--- a/io/papermc/paper/threadedregions/RegionizedWorldData.java
++++ b/io/papermc/paper/threadedregions/RegionizedWorldData.java
+@@ -474,6 +474,10 @@ public final class RegionizedWorldData {
+     // From Level
+     public boolean populating;
+     public final CollectingNeighborUpdater neighborUpdater;
++    // Lands start - update lines of rails at once
++    public long lands$blockChanges; // incremented for each changed block
++    public io.lands.rail.@org.jetbrains.annotations.Nullable RailUpdateContext lands$railUpdateContext;
++    // Lands end - update lines of rails at once
+     public boolean captureBlockStates = false;
+     public boolean captureTreeGeneration = false;
+     public final Map<BlockPos, CraftBlockState> capturedBlockStates = new it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap<>(); // Paper // Canvas - optimized collection
+diff --git a/net/minecraft/world/level/block/PoweredRailBlock.java b/net/minecraft/world/level/block/PoweredRailBlock.java
+index 74e6304d659c3b4592a760453f20b8d3fdd9db22..9458b47cfa1839a090b0a110693386931d30b0c0 100644
+--- a/net/minecraft/world/level/block/PoweredRailBlock.java
++++ b/net/minecraft/world/level/block/PoweredRailBlock.java
+@@ -111,6 +111,7 @@ public class PoweredRailBlock extends BaseRailBlock {
+ 
+     @Override
+     protected void updateState(final BlockState state, final Level level, final BlockPos pos, final Block block) {
++        if (io.lands.rail.RailOptimization.tryUpdateState(this, state, level, pos, block)) return; // Lands - update lines of rails at once
+         boolean isPowered = state.getValue(POWERED);
+         boolean shouldPower = level.hasNeighborSignal(pos)
+             || this.findPoweredRailSignal(level, pos, state, true, 0)
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+index d3e8f2c391438e8175c454f2b4582749001320ce..cd5b3f14ee4c05c47cca0b170bcd5c3397735b3b 100644
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -383,6 +383,12 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+         if (oldState == state) {
+             return null;
+         }
++        // Lands start - update lines of rails at once
++        final io.papermc.paper.threadedregions.RegionizedWorldData railWorldData = this.level.getCurrentWorldData();
++        if (railWorldData != null) {
++            ++railWorldData.lands$blockChanges;
++        }
++        // Lands end - update lines of rails at once
+ 
+         Block newBlock = state.getBlock();
+         // Canvas start - optimize heightmap
+diff --git a/net/minecraft/world/level/redstone/CollectingNeighborUpdater.java b/net/minecraft/world/level/redstone/CollectingNeighborUpdater.java
+index 16a0a789b930ec4fb92a03bc8f25e98053f0773a..ace95c84188ef9938322144810dc08a9a0eb4d7e 100644
+--- a/net/minecraft/world/level/redstone/CollectingNeighborUpdater.java
++++ b/net/minecraft/world/level/redstone/CollectingNeighborUpdater.java
+@@ -65,6 +65,20 @@ public class CollectingNeighborUpdater implements NeighborUpdater {
+         this.addAndRun(pos, new CollectingNeighborUpdater.MultiNeighborUpdate(pos.immutable(), block, orientation, skipDirection));
+     }
+ 
++    // Lands start - update lines of rails at once
++    public boolean lands$canEnqueue(final int tasks) {
++        return this.maxChainedNeighborUpdates < 0 || this.count + tasks <= this.maxChainedNeighborUpdates;
++    }
++
++    public void lands$enqueue(final BlockPos pos, final CollectingNeighborUpdater.NeighborUpdates update, final int tasks) {
++        // the first one is counted below
++        if (this.count > 0) {
++            this.count += tasks - 1;
++        }
++        this.addAndRun(pos, update);
++    }
++    // Lands end - update lines of rails at once
++
+     private void addAndRun(final BlockPos pos, final CollectingNeighborUpdater.NeighborUpdates update) {
+         ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.level, pos, "Adding block without owning region"); // Folia - region threading
+         boolean runningAlready = this.count > 0;
+@@ -182,7 +196,7 @@ public class CollectingNeighborUpdater implements NeighborUpdater {
+         }
+     }
+ 
+-    private interface NeighborUpdates {
++    public interface NeighborUpdates { // Lands - update lines of rails at once - private -> public
+         boolean runNext(Level level);
+ 
+         void forEachUpdatedPos(Consumer<BlockPos> output);

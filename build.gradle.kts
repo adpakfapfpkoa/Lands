@@ -121,3 +121,5 @@ tasks.register("fixupMinecraftFilePatches") {
 tasks.withType<AbstractPatchRouletteTask>().configureEach {
     endpoint = canvasPatchRouletteEndpoint
 }
+
+apply(from = "lands.gradle.kts") // Lands
