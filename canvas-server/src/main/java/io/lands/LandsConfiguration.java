@@ -32,11 +32,12 @@ public record LandsConfiguration(boolean railOptimization) {
             }
         }
 
-        config.addDefault("rail-optimization", true);
+        if (!config.isSet("rail-optimization")) {
+            config.set("rail-optimization", true);
+        }
         config.setComments("rail-optimization", List.of(
             "Updates lines of powered and activator rails at once. Uses vanilla logic if disabled."
         ));
-        config.options().copyDefaults(true);
 
         if (canSave) {
             try {
@@ -45,7 +46,7 @@ public record LandsConfiguration(boolean railOptimization) {
                 LOGGER.error("Failed to save {}", FILE, ex);
             }
         }
-        return new LandsConfiguration(config.getBoolean("rail-optimization"));
+        return new LandsConfiguration(config.getBoolean("rail-optimization", true));
     }
 
     private static final class Holder {
