@@ -1,0 +1,106 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Wed, 30 Dec 2026 01:56:50 +0000
+Subject: [PATCH] Lands - Optimize raids
+
+
+diff --git a/net/minecraft/world/entity/raid/Raid.java b/net/minecraft/world/entity/raid/Raid.java
+index 66da3c0351edbc97015b7a60b5378e1d0bb0c60a..1f323137ffa071a99ba6016556dec4fd7b77acb3 100644
+--- a/net/minecraft/world/entity/raid/Raid.java
++++ b/net/minecraft/world/entity/raid/Raid.java
+@@ -297,6 +297,12 @@ public class Raid {
+     }
+ 
+     public void tick(final ServerLevel level) {
++        // Lands start - optimize raids
++        if (this.lands$bossbarDirty) {
++            this.lands$bossbarDirty = false;
++            this.raidEvent.setProgress(Math.clamp(this.getHealthOfLivingRaiders() / this.totalHealth, 0.0F, 1.0F));
++        }
++        // Lands end - optimize raids
+         if (!this.isStopped()) {
+             if (this.status == Raid.RaidStatus.ONGOING) {
+                 boolean oldActive = this.active;
+@@ -637,9 +643,13 @@ public class Raid {
+         }
+     }
+ 
++    // Lands start - optimize raids
++    private volatile boolean lands$bossbarDirty;
++
+     public void updateBossbar() {
+-        this.raidEvent.setProgress(Math.clamp(this.getHealthOfLivingRaiders() / this.totalHealth, 0.0F, 1.0F));
++        this.lands$bossbarDirty = true; // updated once in the next tick
+     }
++    // Lands end - optimize raids
+ 
+     public float getHealthOfLivingRaiders() {
+         float health = 0.0F;
+diff --git a/net/minecraft/world/entity/raid/Raider.java b/net/minecraft/world/entity/raid/Raider.java
+index f8a41cacc0101b858314601bd60d1aa72a36b53d..b273147ba7cbd261616e38bc5711e96d272e0f6e 100644
+--- a/net/minecraft/world/entity/raid/Raider.java
++++ b/net/minecraft/world/entity/raid/Raider.java
+@@ -47,7 +47,7 @@ public abstract class Raider extends PatrollingMonster {
+     protected static final EntityDataAccessor<Boolean> IS_CELEBRATING = SynchedEntityData.defineId(Raider.class, EntityDataSerializers.BOOLEAN);
+     private static final Predicate<ItemEntity> ALLOWED_ITEMS = e -> !e.hasPickUpDelay()
+         && e.isAlive()
+-        && ItemStack.matches(e.getItem(), Raid.getOminousBannerInstance(e.registryAccess().lookupOrThrow(Registries.BANNER_PATTERN)));
++        && ItemStack.matches(e.getItem(), e.level().lands$getOminousBannerForComparison()); // Lands - optimize raids
+     private static final int DEFAULT_WAVE = 0;
+     private static final boolean DEFAULT_CAN_JOIN_RAID = false;
+     protected @Nullable Raid raid;
+@@ -150,7 +150,7 @@ public abstract class Raider extends PatrollingMonster {
+     public boolean isCaptain() {
+         ItemStack banner = this.getItemBySlot(EquipmentSlot.HEAD);
+         boolean hasCaptainBanner = !banner.isEmpty()
+-            && ItemStack.matches(banner, Raid.getOminousBannerInstance(this.registryAccess().lookupOrThrow(Registries.BANNER_PATTERN)));
++            && ItemStack.matches(banner, this.level().lands$getOminousBannerForComparison()); // Lands - optimize raids
+         boolean patrolLeader = this.isPatrolLeader();
+         return hasCaptainBanner && patrolLeader;
+     }
+@@ -213,7 +213,7 @@ public abstract class Raider extends PatrollingMonster {
+         boolean hasRaidLeader = this.hasActiveRaid() && this.getCurrentRaid().getLeader(this.getWave()) != null;
+         if (this.hasActiveRaid()
+             && !hasRaidLeader
+-            && ItemStack.matches(itemStack, Raid.getOminousBannerInstance(this.registryAccess().lookupOrThrow(Registries.BANNER_PATTERN)))) {
++            && ItemStack.matches(itemStack, this.level().lands$getOminousBannerForComparison())) { // Lands - optimize raids
+             // Paper start - EntityPickupItemEvent fixes
+             if (org.bukkit.craftbukkit.event.CraftEventFactory.callEntityPickupItemEvent(this, entity, 0).isCancelled()) {
+                 return;
+@@ -410,7 +410,7 @@ public abstract class Raider extends PatrollingMonster {
+             }
+ 
+             if (ItemStack.matches(
+-                this.mob.getItemBySlot(EquipmentSlot.HEAD), Raid.getOminousBannerInstance(this.mob.registryAccess().lookupOrThrow(Registries.BANNER_PATTERN))
++                this.mob.getItemBySlot(EquipmentSlot.HEAD), this.mob.level().lands$getOminousBannerForComparison() // Lands - optimize raids
+             )) {
+                 return true;
+             }
+diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
+index 0f907d4c3d98d8534efe6ed1061c4b5a14923636..f1e053f9604a62ccbc3691207cd2ae336e3c3813 100644
+--- a/net/minecraft/world/level/Level.java
++++ b/net/minecraft/world/level/Level.java
+@@ -100,6 +100,23 @@ import org.bukkit.entity.SpawnCategory;
+ // CraftBukkit end
+ 
+ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel, ca.spottedleaf.moonrise.patches.chunk_system.world.ChunkSystemEntityGetter { // Paper - rewrite chunk system // Paper - optimise collisions
++    // Lands start - optimize raids
++    private volatile net.minecraft.world.item.@Nullable ItemStack lands$ominousBanner;
++
++    /**
++     * Creating this banner is expensive, so use this one to compare items with. It must not be modified.
++     */
++    public final net.minecraft.world.item.ItemStack lands$getOminousBannerForComparison() {
++        net.minecraft.world.item.ItemStack banner = this.lands$ominousBanner;
++        if (banner == null) {
++            this.lands$ominousBanner = banner = net.minecraft.world.entity.raid.Raid.getOminousBannerInstance(
++                this.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BANNER_PATTERN)
++            );
++        }
++        return banner;
++    }
++    // Lands end - optimize raids
++
+     public static final Codec<ResourceKey<Level>> RESOURCE_KEY_CODEC = ResourceKey.codec(Registries.DIMENSION);
+     public static final ResourceKey<Level> OVERWORLD = ResourceKey.create(Registries.DIMENSION, Identifier.withDefaultNamespace("overworld"));
+     public static final ResourceKey<Level> NETHER = ResourceKey.create(Registries.DIMENSION, Identifier.withDefaultNamespace("the_nether"));

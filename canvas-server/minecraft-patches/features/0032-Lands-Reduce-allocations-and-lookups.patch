@@ -1,0 +1,352 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Wed, 30 Dec 2026 01:56:50 +0000
+Subject: [PATCH] Lands - Reduce allocations and lookups
+
+
+diff --git a/net/minecraft/util/Mth.java b/net/minecraft/util/Mth.java
+index cb25e740a7620529b5f606237d2b3d134296936f..99fa790873d33b634bfe4ad28279d66c14464894 100644
+--- a/net/minecraft/util/Mth.java
++++ b/net/minecraft/util/Mth.java
+@@ -33,16 +33,7 @@ public class Mth {
+     private static final int QUADRANT_OFFSET = 16384;
+     private static final double COS_OFFSET = 16384.0;
+     private static final double SIN_SCALE = 10430.378350470453;
+-    private static final float[] SIN = Util.make(new float[65536], sin -> {
+-        for (int i = 0; i < sin.length; i++) {
+-            sin[i] = (float)Math.sin(i / 10430.378350470453);
+-        }
+-
+-        sin[0] = 0.0F;
+-        sin[16384] = 1.0F;
+-        sin[32768] = 0.0F;
+-        sin[49152] = -1.0F;
+-    });
++    // Lands - reduce allocations and lookups - moved to CompactSineLUT
+     private static final int[] MULTIPLY_DE_BRUIJN_BIT_POSITION = new int[]{
+         0, 1, 28, 2, 29, 14, 24, 3, 30, 22, 20, 15, 25, 17, 4, 8, 31, 27, 13, 23, 21, 19, 16, 7, 26, 12, 18, 6, 11, 5, 10, 9
+     };
+@@ -54,13 +45,11 @@ public class Mth {
+     private static final double[] COS_TAB = new double[257];
+ 
+     public static float sin(final double i) {
+-        return i >= 0.0 ? SIN[(int)((long)(i * 10430.378350470453 + 0.5) & 65535L)] : -SIN[(int)((long)(-i * 10430.378350470453 + 0.5) & 65535L)];
++        return io.lands.lithium.CompactSineLUT.sin(i); // Lands - reduce allocations and lookups
+     }
+ 
+     public static float cos(final double i) {
+-        return i >= 0.0
+-            ? SIN[(int)((long)(i * 10430.378350470453 + 16384.0 + 0.5) & 65535L)]
+-            : SIN[(int)((long)(-i * 10430.378350470453 + 16384.0 + 0.5) & 65535L)];
++        return io.lands.lithium.CompactSineLUT.cos(i); // Lands - reduce allocations and lookups
+     }
+ 
+     public static float sqrt(final float x) {
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 0e84959d164121f4a1b2a88590675abd2849c7fa..e62bbcdcc67f9713a7d8e5a7fb5eea6fa6923e55 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -6403,20 +6403,40 @@ public abstract class Entity
+ 
+     private Stream<Entity> getIndirectPassengersStream() {
+         if (this.passengers.isEmpty()) { return Stream.of(); } // Paper - Optimize indirect passenger iteration
+-        return this.passengers.stream().flatMap(Entity::getSelfAndPassengers);
++        // Lands start - reduce allocations and lookups
++        final List<Entity> ret = new ArrayList<>();
++        collectIndirectPassengers(ret, this.passengers);
++        return ret.stream();
++        // Lands end - reduce allocations and lookups
+     }
+ 
+     @Override
+     public Stream<Entity> getSelfAndPassengers() {
+         if (this.passengers.isEmpty()) { return Stream.of(this); } // Paper - Optimize indirect passenger iteration
+-        return Stream.concat(Stream.of(this), this.getIndirectPassengersStream());
++        // Lands start - reduce allocations and lookups
++        final List<Entity> ret = new ArrayList<>();
++        ret.add(this);
++        collectIndirectPassengers(ret, this.passengers);
++        return ret.stream();
++        // Lands end - reduce allocations and lookups
+     }
+ 
+     @Override
+     public Stream<Entity> getPassengersAndSelf() {
+         if (this.passengers.isEmpty()) { return Stream.of(this); } // Paper - Optimize indirect passenger iteration
+-        return Stream.concat(this.passengers.stream().flatMap(Entity::getPassengersAndSelf), Stream.of(this));
++        // Lands start - reduce allocations and lookups
++        final List<Entity> ret = new ArrayList<>();
++        this.lands$collectPassengersAndSelf(ret);
++        return ret.stream();
++    }
++
++    private void lands$collectPassengersAndSelf(final List<Entity> into) {
++        for (final Entity passenger : this.passengers) {
++            passenger.lands$collectPassengersAndSelf(into);
++        }
++        into.add(this);
+     }
++    // Lands end - reduce allocations and lookups
+ 
+     public Iterable<Entity> getIndirectPassengers() {
+         // Paper start - optimise entity tracker
+diff --git a/net/minecraft/world/entity/ai/attributes/AttributeMap.java b/net/minecraft/world/entity/ai/attributes/AttributeMap.java
+index 68bad6752bd313ca3ebde7fd4e3b2c46c5dee3ef..797ea4a3398a32228560292aedd67fb053ae570f 100644
+--- a/net/minecraft/world/entity/ai/attributes/AttributeMap.java
++++ b/net/minecraft/world/entity/ai/attributes/AttributeMap.java
+@@ -15,8 +15,8 @@ import org.jspecify.annotations.Nullable;
+ 
+ public class AttributeMap {
+     private final Map<Holder<Attribute>, AttributeInstance> attributes = new Object2ObjectOpenHashMap<>();
+-    private final Set<AttributeInstance> attributesToSync = new ObjectOpenHashSet<>();
+-    private final Set<AttributeInstance> attributesToUpdate = new ObjectOpenHashSet<>();
++    private final Set<AttributeInstance> attributesToSync = new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>(0); // Lands - reduce allocations and lookups
++    private final Set<AttributeInstance> attributesToUpdate = new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>(0); // Lands - reduce allocations and lookups
+     private final AttributeSupplier supplier;
+ 
+     public AttributeMap(final AttributeSupplier supplier) {
+diff --git a/net/minecraft/world/entity/ai/goal/LlamaFollowCaravanGoal.java b/net/minecraft/world/entity/ai/goal/LlamaFollowCaravanGoal.java
+index 916afdb19090e9b2a5ee0018ff9f689671e91762..9f6d1f537673001d6aa4401c9a6191cf5fd191a9 100644
+--- a/net/minecraft/world/entity/ai/goal/LlamaFollowCaravanGoal.java
++++ b/net/minecraft/world/entity/ai/goal/LlamaFollowCaravanGoal.java
+@@ -23,9 +23,9 @@ public class LlamaFollowCaravanGoal extends Goal {
+     @Override
+     public boolean canUse() {
+         if (!this.llama.isLeashed() && !this.llama.inCaravan()) {
+-            List<Entity> llamas = this.llama
++            List<Llama> llamas = this.llama
+                 .level()
+-                .getEntities(this.llama, this.llama.getBoundingBox().inflate(9.0, 4.0, 9.0), e -> e.is(EntityTypes.LLAMA) || e.is(EntityTypes.TRADER_LLAMA));
++                .getEntitiesOfClass(Llama.class, this.llama.getBoundingBox().inflate(9.0, 4.0, 9.0), e -> e != this.llama && (e.is(EntityTypes.LLAMA) || e.is(EntityTypes.TRADER_LLAMA))); // Lands - reduce allocations and lookups
+             Llama closest = null;
+             double closestDistSquare = Double.MAX_VALUE;
+ 
+diff --git a/net/minecraft/world/level/EntityBasedExplosionDamageCalculator.java b/net/minecraft/world/level/EntityBasedExplosionDamageCalculator.java
+index 356a3a0dda09af007c3fbddfe360b38f4d7204ce..12140afdea57b6917f6879c25ce227c1baaa1532 100644
+--- a/net/minecraft/world/level/EntityBasedExplosionDamageCalculator.java
++++ b/net/minecraft/world/level/EntityBasedExplosionDamageCalculator.java
+@@ -17,8 +17,17 @@ public class EntityBasedExplosionDamageCalculator extends ExplosionDamageCalcula
+     public Optional<Float> getBlockExplosionResistance(
+         final Explosion explosion, final BlockGetter level, final BlockPos pos, final BlockState block, final FluidState fluid
+     ) {
+-        return super.getBlockExplosionResistance(explosion, level, pos, block, fluid)
+-            .map(resistance -> this.source.getBlockExplosionResistance(explosion, level, pos, block, fluid, resistance));
++        // Lands start - reduce allocations and lookups
++        final Optional<Float> resistance = super.getBlockExplosionResistance(explosion, level, pos, block, fluid);
++        if (resistance.isPresent()) {
++            final float original = resistance.get();
++            final float changed = this.source.getBlockExplosionResistance(explosion, level, pos, block, fluid, original);
++            if (changed != original) {
++                return Optional.of(changed);
++            }
++        }
++        return resistance;
++        // Lands end - reduce allocations and lookups
+     }
+ 
+     @Override
+diff --git a/net/minecraft/world/level/biome/Biome.java b/net/minecraft/world/level/biome/Biome.java
+index 49d7e875e94ef1e2b25a8d8fa25123db62db6ae7..9a2be5b3321c64495d750f9d6965844ec90e534a 100644
+--- a/net/minecraft/world/level/biome/Biome.java
++++ b/net/minecraft/world/level/biome/Biome.java
+@@ -209,7 +209,7 @@ public final class Biome {
+ 
+         if (level.isInsideBuildHeight(pos.getY()) && level.getBrightness(LightLayer.BLOCK, pos) < 10) {
+             BlockState blockState = level.getBlockState(pos);
+-            FluidState fluidState = level.getFluidState(pos);
++            FluidState fluidState = blockState.getFluidState(); // Lands - reduce allocations and lookups
+             if (fluidState.isSourceOfType(Fluids.WATER) && blockState.getBlock() instanceof LiquidBlock) {
+                 if (!checkNeighbors) {
+                     return true;
+diff --git a/net/minecraft/world/level/block/ComposterBlock.java b/net/minecraft/world/level/block/ComposterBlock.java
+index 8656032e243515df3beb93a265d464449a4b7795..6281cfb1bf3a510a8ae2c69c1d4dca9373eeda79 100644
+--- a/net/minecraft/world/level/block/ComposterBlock.java
++++ b/net/minecraft/world/level/block/ComposterBlock.java
+@@ -292,7 +292,7 @@ public class ComposterBlock extends Block implements WorldlyContainerHolder {
+ 
+         @Override
+         public int[] getSlotsForFace(final Direction direction) {
+-            return new int[0];
++            return io.lands.lithium.ArrayConstants.EMPTY; // Lands - reduce allocations and lookups
+         }
+ 
+         @Override
+@@ -327,7 +327,7 @@ public class ComposterBlock extends Block implements WorldlyContainerHolder {
+ 
+         @Override
+         public int[] getSlotsForFace(final Direction direction) {
+-            return direction == Direction.UP ? new int[]{0} : new int[0];
++            return direction == Direction.UP ? io.lands.lithium.ArrayConstants.ZERO : io.lands.lithium.ArrayConstants.EMPTY; // Lands - reduce allocations and lookups
+         }
+ 
+         @Override
+@@ -379,7 +379,7 @@ public class ComposterBlock extends Block implements WorldlyContainerHolder {
+ 
+         @Override
+         public int[] getSlotsForFace(final Direction direction) {
+-            return direction == Direction.DOWN ? new int[]{0} : new int[0];
++            return direction == Direction.DOWN ? io.lands.lithium.ArrayConstants.ZERO : io.lands.lithium.ArrayConstants.EMPTY; // Lands - reduce allocations and lookups
+         }
+ 
+         @Override
+diff --git a/net/minecraft/world/level/block/RedstoneWireBlock.java b/net/minecraft/world/level/block/RedstoneWireBlock.java
+index 8a0940a2c6cfd807e83af7fc773a7e91018d7a2a..8f24720d9318e5a9c4a78c451632a75a99df106b 100644
+--- a/net/minecraft/world/level/block/RedstoneWireBlock.java
++++ b/net/minecraft/world/level/block/RedstoneWireBlock.java
+@@ -345,7 +345,7 @@ public class RedstoneWireBlock extends Block {
+         if (level.getBlockState(pos).is(this)) {
+             level.updateNeighborsAt(pos, this);
+ 
+-            for (Direction direction : Direction.values()) {
++            for (Direction direction : Direction.VALUES) { // Lands - reduce allocations and lookups
+                 level.updateNeighborsAt(pos.relative(direction), this);
+             }
+         }
+@@ -373,7 +373,7 @@ public class RedstoneWireBlock extends Block {
+     @Override
+     protected void affectNeighborsAfterRemoval(final BlockState state, final ServerLevel level, final BlockPos pos, final boolean movedByPiston) {
+         if (!movedByPiston) {
+-            for (Direction direction : Direction.values()) {
++            for (Direction direction : Direction.VALUES) { // Lands - reduce allocations and lookups
+                 level.updateNeighborsAt(pos.relative(direction), this);
+             }
+ 
+diff --git a/net/minecraft/world/level/block/piston/PistonBaseBlock.java b/net/minecraft/world/level/block/piston/PistonBaseBlock.java
+index 596bc68dca0c08e7ad94a9c188958d27d71abd50..34260d567ff51b22570ac2213d80809528322852 100644
+--- a/net/minecraft/world/level/block/piston/PistonBaseBlock.java
++++ b/net/minecraft/world/level/block/piston/PistonBaseBlock.java
+@@ -115,7 +115,7 @@ public class PistonBaseBlock extends DirectionalBlock {
+     }
+ 
+     private boolean getNeighborSignal(final SignalGetter level, final BlockPos pos, final Direction pushDirection) {
+-        for (Direction direction : Direction.values()) {
++        for (Direction direction : Direction.VALUES) { // Lands - reduce allocations and lookups
+             if (direction != pushDirection && level.hasSignal(pos.relative(direction), direction)) {
+                 return true;
+             }
+@@ -127,7 +127,7 @@ public class PistonBaseBlock extends DirectionalBlock {
+ 
+         BlockPos above = pos.above();
+ 
+-        for (Direction direction : Direction.values()) {
++        for (Direction direction : Direction.VALUES) { // Lands - reduce allocations and lookups
+             if (direction != Direction.DOWN && level.hasSignal(above.relative(direction), direction)) {
+                 return true;
+             }
+diff --git a/net/minecraft/world/level/block/piston/PistonStructureResolver.java b/net/minecraft/world/level/block/piston/PistonStructureResolver.java
+index 49e8d4adff6073c227fc663bfed135d37d5f49c4..d4fd92417196c75d9f8775858f1b00dd5ba786f9 100644
+--- a/net/minecraft/world/level/block/piston/PistonStructureResolver.java
++++ b/net/minecraft/world/level/block/piston/PistonStructureResolver.java
+@@ -175,7 +175,7 @@ public class PistonStructureResolver {
+     private boolean addBranchingBlocks(final BlockPos fromPos) {
+         BlockState fromState = this.level.getBlockState(fromPos);
+ 
+-        for (Direction direction : Direction.values()) {
++        for (Direction direction : Direction.VALUES) { // Lands - reduce allocations and lookups
+             if (direction.getAxis() != this.pushDirection.getAxis()) {
+                 BlockPos neighbourPos = fromPos.relative(direction);
+                 BlockState neighbourState = this.level.getBlockState(neighbourPos);
+diff --git a/net/minecraft/world/level/gameevent/vibrations/VibrationSystem.java b/net/minecraft/world/level/gameevent/vibrations/VibrationSystem.java
+index 1e05aad33de2cbc741cfd5183b2e547c75fcadb5..fb992227684c6a7babc61a6477df46078d87baef 100644
+--- a/net/minecraft/world/level/gameevent/vibrations/VibrationSystem.java
++++ b/net/minecraft/world/level/gameevent/vibrations/VibrationSystem.java
+@@ -282,7 +282,7 @@ public interface VibrationSystem {
+             Vec3 from = new Vec3(Mth.floor(origin.x) + 0.5, Mth.floor(origin.y) + 0.5, Mth.floor(origin.z) + 0.5);
+             Vec3 to = new Vec3(Mth.floor(dest.x) + 0.5, Mth.floor(dest.y) + 0.5, Mth.floor(dest.z) + 0.5);
+ 
+-            for (Direction direction : Direction.values()) {
++            for (Direction direction : Direction.VALUES) { // Lands - reduce allocations and lookups
+                 Vec3 nudgedSource = from.relative(direction, 1.0E-5F);
+                 if (level.isBlockInLine(new ClipBlockStateContext(nudgedSource, to, state -> state.is(BlockTags.OCCLUDES_VIBRATION_SIGNALS))).getType()
+                     != HitResult.Type.BLOCK) {
+diff --git a/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java b/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
+index b9789118010fe2108c894b021f6bd96b8925c4e6..f8e417cc41142717ec6abd65ab2e6d1969ef8aac 100644
+--- a/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
++++ b/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
+@@ -306,9 +306,17 @@ public final class NoiseBasedChunkGenerator extends ChunkGenerator {
+ 
+     @Override
+     public int getSeaLevel() {
+-        return this.settings.value().seaLevel();
++        // Lands start - reduce allocations and lookups
++        int seaLevel = this.lands$seaLevel;
++        if (seaLevel == Integer.MIN_VALUE) { // the settings may not be bound in the constructor
++            this.lands$seaLevel = seaLevel = this.settings.value().seaLevel();
++        }
++        return seaLevel;
+     }
+ 
++    private int lands$seaLevel = Integer.MIN_VALUE;
++    // Lands end - reduce allocations and lookups
++
+     @Override
+     public int getMinY() {
+         return this.settings.value().noiseSettings().minY();
+diff --git a/net/minecraft/world/phys/shapes/EntityCollisionContext.java b/net/minecraft/world/phys/shapes/EntityCollisionContext.java
+index cd60f0391604d4b7764d5b80f63d733c067b2d9e..263c740a8aa7bec12b91c485661abcc6f2a4f366 100644
+--- a/net/minecraft/world/phys/shapes/EntityCollisionContext.java
++++ b/net/minecraft/world/phys/shapes/EntityCollisionContext.java
+@@ -12,10 +12,13 @@ import net.minecraft.world.level.material.FluidState;
+ import org.jspecify.annotations.Nullable;
+ 
+ public class EntityCollisionContext implements CollisionContext {
+-    private final boolean descending;
++    // Lands start - reduce allocations and lookups - these are rarely needed
++    private boolean descending;
++    private boolean lands$initDescending;
+     private final double entityBottom;
+     private final boolean placement;
+-    private final ItemStack heldItem;
++    private @Nullable ItemStack heldItem;
++    // Lands end - reduce allocations and lookups
+     private final boolean alwaysCollideWithFluid;
+     private final @Nullable Entity entity;
+ 
+@@ -23,7 +26,7 @@ public class EntityCollisionContext implements CollisionContext {
+         final boolean descending,
+         final boolean placement,
+         final double entityBottom,
+-        final ItemStack heldItem,
++        final @Nullable ItemStack heldItem, // Lands - reduce allocations and lookups - null to get it from the entity if needed
+         final boolean alwaysCollideWithFluid,
+         final @Nullable Entity entity
+     ) {
+@@ -38,17 +41,23 @@ public class EntityCollisionContext implements CollisionContext {
+     @Deprecated
+     protected EntityCollisionContext(final Entity entity, final boolean alwaysCollideWithFluid, final boolean placement) {
+         this(
+-            entity.isDescending(),
++            false, // Lands - reduce allocations and lookups - initialized if needed
+             placement,
+             entity.getY(),
+-            entity instanceof LivingEntity livingEntity ? livingEntity.getMainHandItem() : ItemStack.EMPTY,
++            null, // Lands - reduce allocations and lookups - initialized if needed
+             alwaysCollideWithFluid,
+             entity
+         );
++        this.lands$initDescending = true; // Lands - reduce allocations and lookups
+     }
+ 
+     @Override
+     public boolean isHoldingItem(final Item item) {
++        // Lands start - reduce allocations and lookups
++        if (this.heldItem == null) {
++            this.heldItem = this.entity instanceof LivingEntity livingEntity ? livingEntity.getMainHandItem() : ItemStack.EMPTY;
++        }
++        // Lands end - reduce allocations and lookups
+         return this.heldItem.is(item);
+     }
+ 
+@@ -69,6 +78,12 @@ public class EntityCollisionContext implements CollisionContext {
+ 
+     @Override
+     public boolean isDescending() {
++        // Lands start - reduce allocations and lookups
++        if (this.lands$initDescending) {
++            this.lands$initDescending = false;
++            this.descending = this.entity != null && this.entity.isDescending();
++        }
++        // Lands end - reduce allocations and lookups
+         return this.descending;
+     }
+ 

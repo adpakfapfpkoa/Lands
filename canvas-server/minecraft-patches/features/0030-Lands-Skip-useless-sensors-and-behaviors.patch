@@ -1,0 +1,86 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Wed, 30 Dec 2026 01:56:50 +0000
+Subject: [PATCH] Lands - Skip useless sensors and behaviors
+
+
+diff --git a/net/minecraft/world/entity/ai/behavior/AcquirePoi.java b/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
+index ae0060717af747f904d2d1987536f7b14f713e05..c96884f4d22d588d59a201af0d115dc654df517b 100644
+--- a/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
++++ b/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
+@@ -69,6 +69,11 @@ public class AcquirePoi {
+         final java.util.function.Function<Mob, Boolean> shouldLoad
+     ) {
+     // Canvas end - configurable scan range and if poi should load
++        // Lands start - skip useless sensors and behaviors
++        if (poiType == PoiType.NONE) { // job sites of nitwits, the search never finds anything
++            return BehaviorBuilder.create(i -> i.point((level, body, timestamp) -> false));
++        }
++        // Lands end - skip useless sensors and behaviors
+         int batchSize = 5;
+         int rate = 20;
+         MutableLong nextScheduledStart = new MutableLong(0L);
+diff --git a/net/minecraft/world/entity/ai/sensing/AdultSensor.java b/net/minecraft/world/entity/ai/sensing/AdultSensor.java
+index f5ada20bea9806fa9e5edabbe31fc189f1a8b918..d5c04fa251365355e5f4eb03e866eb1a5ca46d6c 100644
+--- a/net/minecraft/world/entity/ai/sensing/AdultSensor.java
++++ b/net/minecraft/world/entity/ai/sensing/AdultSensor.java
+@@ -22,6 +22,14 @@ public class AdultSensor extends Sensor<LivingEntity> {
+     }
+ 
+     protected void setNearestVisibleAdult(final LivingEntity body, final NearestVisibleLivingEntities visibleLivingEntities) {
++        // Lands start - skip useless sensors and behaviors
++        if (!body.isBaby()) { // only babies follow adults
++            if (body.getBrain().hasMemoryValue(MemoryModuleType.NEAREST_VISIBLE_ADULT)) {
++                body.getBrain().eraseMemory(MemoryModuleType.NEAREST_VISIBLE_ADULT);
++            }
++            return;
++        }
++        // Lands end - skip useless sensors and behaviors
+         Optional<LivingEntity> adult = visibleLivingEntities.findClosest(entity -> entity.getType() == body.getType() && !entity.isBaby());
+         body.getBrain().setMemory(MemoryModuleType.NEAREST_VISIBLE_ADULT, adult);
+     }
+diff --git a/net/minecraft/world/entity/ai/sensing/FrogAttackablesSensor.java b/net/minecraft/world/entity/ai/sensing/FrogAttackablesSensor.java
+index 7c25be4ade1e525fe0c37472bc3281105c6ecdfd..f70c4ebbba0103d92e92ee02e109dc5116f8bf31 100644
+--- a/net/minecraft/world/entity/ai/sensing/FrogAttackablesSensor.java
++++ b/net/minecraft/world/entity/ai/sensing/FrogAttackablesSensor.java
+@@ -15,7 +15,7 @@ public class FrogAttackablesSensor extends NearestVisibleLivingEntitySensor {
+ 
+     @Override
+     protected boolean isMatchingEntity(final ServerLevel level, final LivingEntity body, final LivingEntity mob) {
+-        return Sensor.isEntityAttackable(level, body, mob) && Frog.canEat(mob) && !this.isUnreachableAttackTarget(body, mob) && mob.closerThan(body, 10.0);
++        return Frog.canEat(mob) && Sensor.isEntityAttackable(level, body, mob) && !this.isUnreachableAttackTarget(body, mob) && mob.closerThan(body, 10.0); // Lands - skip useless sensors and behaviors - check the type before the visibility
+     }
+ 
+     private boolean isUnreachableAttackTarget(final LivingEntity body, final LivingEntity mob) {
+diff --git a/net/minecraft/world/entity/ai/sensing/VillagerBabiesSensor.java b/net/minecraft/world/entity/ai/sensing/VillagerBabiesSensor.java
+index 4070feed246cb1c2f2067098ae2f213b34db33fe..f0db1838eb26b0e517d3522b50b7a087ef87cd9e 100644
+--- a/net/minecraft/world/entity/ai/sensing/VillagerBabiesSensor.java
++++ b/net/minecraft/world/entity/ai/sensing/VillagerBabiesSensor.java
+@@ -18,6 +18,14 @@ public class VillagerBabiesSensor extends Sensor<LivingEntity> {
+ 
+     @Override
+     protected void doTick(final ServerLevel level, final LivingEntity body) {
++        // Lands start - skip useless sensors and behaviors
++        if (!body.isBaby()) { // only babies play with others
++            if (body.getBrain().hasMemoryValue(MemoryModuleType.VISIBLE_VILLAGER_BABIES)) {
++                body.getBrain().eraseMemory(MemoryModuleType.VISIBLE_VILLAGER_BABIES);
++            }
++            return;
++        }
++        // Lands end - skip useless sensors and behaviors
+         body.getBrain().setMemory(MemoryModuleType.VISIBLE_VILLAGER_BABIES, this.getNearestVillagerBabies(body));
+     }
+ 
+diff --git a/net/minecraft/world/entity/animal/goat/Goat.java b/net/minecraft/world/entity/animal/goat/Goat.java
+index ed5d81b696e10f2592aa65ac8f02841bdfdaa374..8ceac67878914a296c25f875262f2483d9864155 100644
+--- a/net/minecraft/world/entity/animal/goat/Goat.java
++++ b/net/minecraft/world/entity/animal/goat/Goat.java
+@@ -67,7 +67,7 @@ public class Goat extends Animal {
+         List.of(
+             SensorType.NEAREST_LIVING_ENTITIES,
+             SensorType.NEAREST_PLAYERS,
+-            SensorType.NEAREST_ITEMS,
++            // SensorType.NEAREST_ITEMS, // Lands - skip useless sensors and behaviors - goats never use the result
+             SensorType.NEAREST_ADULT,
+             SensorType.HURT_BY,
+             SensorType.FOOD_TEMPTATIONS

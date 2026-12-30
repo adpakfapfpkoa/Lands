@@ -1,0 +1,286 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Wed, 30 Dec 2026 01:56:50 +0000
+Subject: [PATCH] Lands - Sleep inactive sculk blocks
+
+
+diff --git a/net/minecraft/world/level/block/CalibratedSculkSensorBlock.java b/net/minecraft/world/level/block/CalibratedSculkSensorBlock.java
+index 48bfa65109ded3f68c519d853117deaf5f89b663..47237b8844f7dd3a60f6273b3e1cbf4e5b283bf3 100644
+--- a/net/minecraft/world/level/block/CalibratedSculkSensorBlock.java
++++ b/net/minecraft/world/level/block/CalibratedSculkSensorBlock.java
+@@ -39,7 +39,14 @@ public class CalibratedSculkSensorBlock extends SculkSensorBlock {
+             ? createTickerHelper(
+                 type,
+                 BlockEntityTypes.CALIBRATED_SCULK_SENSOR,
+-                (innerLevel, pos, state, entity) -> VibrationSystem.Ticker.tick(innerLevel, entity.getVibrationData(), entity.getVibrationUser())
++                (innerLevel, pos, state, entity) -> {
++                    // Lands start - sleep inactive sculk blocks
++                    VibrationSystem.Ticker.tick(innerLevel, entity.getVibrationData(), entity.getVibrationUser());
++                    if (entity.getVibrationData().lands$isInactive()) {
++                        entity.lithium$startSleeping();
++                    }
++                    // Lands end - sleep inactive sculk blocks
++                }
+             )
+             : null;
+     }
+diff --git a/net/minecraft/world/level/block/SculkSensorBlock.java b/net/minecraft/world/level/block/SculkSensorBlock.java
+index ccd4add00c9bc0a7ba5009339595f6dc82875e74..22666070af77c7d84a48b6d04021f1e0205b8876 100644
+--- a/net/minecraft/world/level/block/SculkSensorBlock.java
++++ b/net/minecraft/world/level/block/SculkSensorBlock.java
+@@ -164,7 +164,14 @@ public class SculkSensorBlock extends DropExperienceEntityBlock implements Simpl
+             ? createTickerHelper(
+                 type,
+                 BlockEntityTypes.SCULK_SENSOR,
+-                (innerLevel, pos, state, entity) -> VibrationSystem.Ticker.tick(innerLevel, entity.getVibrationData(), entity.getVibrationUser())
++                (innerLevel, pos, state, entity) -> {
++                    // Lands start - sleep inactive sculk blocks
++                    VibrationSystem.Ticker.tick(innerLevel, entity.getVibrationData(), entity.getVibrationUser());
++                    if (entity.getVibrationData().lands$isInactive()) {
++                        entity.lithium$startSleeping();
++                    }
++                    // Lands end - sleep inactive sculk blocks
++                }
+             )
+             : null;
+     }
+diff --git a/net/minecraft/world/level/block/SculkShriekerBlock.java b/net/minecraft/world/level/block/SculkShriekerBlock.java
+index eba6cb89bbce0ee3d3541140811c0f46a2d0811a..479b3a491b9625342239fb6cbe795a1c9baa51cb 100644
+--- a/net/minecraft/world/level/block/SculkShriekerBlock.java
++++ b/net/minecraft/world/level/block/SculkShriekerBlock.java
+@@ -123,7 +123,14 @@ public class SculkShriekerBlock extends DropExperienceEntityBlock implements Sim
+             ? BaseEntityBlock.createTickerHelper(
+                 type,
+                 BlockEntityTypes.SCULK_SHRIEKER,
+-                (innerLevel, pos, state, entity) -> VibrationSystem.Ticker.tick(innerLevel, entity.getVibrationData(), entity.getVibrationUser())
++                (innerLevel, pos, state, entity) -> {
++                    // Lands start - sleep inactive sculk blocks
++                    VibrationSystem.Ticker.tick(innerLevel, entity.getVibrationData(), entity.getVibrationUser());
++                    if (entity.getVibrationData().lands$isInactive()) {
++                        entity.lithium$startSleeping();
++                    }
++                    // Lands end - sleep inactive sculk blocks
++                }
+             )
+             : null;
+     }
+diff --git a/net/minecraft/world/level/block/SculkSpreader.java b/net/minecraft/world/level/block/SculkSpreader.java
+index e37d0ea83d702c37b150cc6ad5125cf599788d79..90f2031e0cf6527216c52bd75b90645894fd3370 100644
+--- a/net/minecraft/world/level/block/SculkSpreader.java
++++ b/net/minecraft/world/level/block/SculkSpreader.java
+@@ -48,6 +48,7 @@ public class SculkSpreader {
+     private final int additionalDecayRate;
+     private final boolean canPlaceShriekers;
+     private List<SculkSpreader.ChargeCursor> cursors = new ArrayList<>();
++    public @org.jspecify.annotations.Nullable Runnable lands$cursorAddedCallback; // Lands - sleep inactive sculk blocks
+     public net.minecraft.world.level.Level level; // CraftBukkit
+ 
+     public SculkSpreader(
+@@ -168,6 +169,11 @@ public class SculkSpreader {
+             }
+             // CraftBukkit end
+             this.cursors.add(cursor);
++            // Lands start - sleep inactive sculk blocks
++            if (this.lands$cursorAddedCallback != null) {
++                this.lands$cursorAddedCallback.run();
++            }
++            // Lands end - sleep inactive sculk blocks
+         }
+     }
+ 
+diff --git a/net/minecraft/world/level/block/entity/SculkCatalystBlockEntity.java b/net/minecraft/world/level/block/entity/SculkCatalystBlockEntity.java
+index a2e349bb5ab2860f67a7fda4e56f95cac1327988..0d88cd0578162ad65e8d2c5a832f2186ffb948e1 100644
+--- a/net/minecraft/world/level/block/entity/SculkCatalystBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/SculkCatalystBlockEntity.java
+@@ -26,12 +26,38 @@ import net.minecraft.world.level.storage.ValueInput;
+ import net.minecraft.world.level.storage.ValueOutput;
+ import net.minecraft.world.phys.Vec3;
+ 
+-public class SculkCatalystBlockEntity extends BlockEntity implements GameEventListener.Provider<SculkCatalystBlockEntity.CatalystListener> {
++public class SculkCatalystBlockEntity extends BlockEntity implements GameEventListener.Provider<SculkCatalystBlockEntity.CatalystListener>, io.canvasmc.canvas.world.block.SleepingBlockEntity { // Lands - sleep inactive sculk blocks
+     private final SculkCatalystBlockEntity.CatalystListener catalystListener;
++    // Lands start - sleep inactive sculk blocks
++    private net.minecraft.world.level.chunk.LevelChunk.@org.jspecify.annotations.Nullable RebindableTickingBlockEntityWrapper tickWrapper = null;
++    private @org.jspecify.annotations.Nullable TickingBlockEntity sleepingTicker = null;
++
++    @Override
++    public net.minecraft.world.level.chunk.LevelChunk.@org.jspecify.annotations.Nullable RebindableTickingBlockEntityWrapper lithium$getTickWrapper() {
++        return this.tickWrapper;
++    }
++
++    @Override
++    public void lithium$setTickWrapper(final net.minecraft.world.level.chunk.LevelChunk.@org.jspecify.annotations.Nullable RebindableTickingBlockEntityWrapper tickWrapper) {
++        this.tickWrapper = tickWrapper;
++        this.lithium$setSleepingTicker(null);
++    }
++
++    @Override
++    public @org.jspecify.annotations.Nullable TickingBlockEntity lithium$getSleepingTicker() {
++        return this.sleepingTicker;
++    }
++
++    @Override
++    public void lithium$setSleepingTicker(final @org.jspecify.annotations.Nullable TickingBlockEntity sleepingTicker) {
++        this.sleepingTicker = sleepingTicker;
++    }
++    // Lands end - sleep inactive sculk blocks
+ 
+     public SculkCatalystBlockEntity(final BlockPos worldPosition, final BlockState blockState) {
+         super(BlockEntityTypes.SCULK_CATALYST, worldPosition, blockState);
+         this.catalystListener = new SculkCatalystBlockEntity.CatalystListener(blockState, new BlockPositionSource(worldPosition));
++        this.catalystListener.sculkSpreader.lands$cursorAddedCallback = this::wakeUpNow; // Lands - sleep inactive sculk blocks
+     }
+ 
+     // Paper start - Fix NPE in SculkBloomEvent world access
+@@ -46,6 +72,11 @@ public class SculkCatalystBlockEntity extends BlockEntity implements GameEventLi
+         org.bukkit.craftbukkit.event.CraftEventFactory.sourceBlockOverrideRT.set(pos); // CraftBukkit - SPIGOT-7068: Add source block override, not the most elegant way but better than passing down a BlockPos up to five methods deep. // Folia - region threading
+         entity.catalystListener.getSculkSpreader().updateCursors(level, pos, level.getRandom(), true);
+         org.bukkit.craftbukkit.event.CraftEventFactory.sourceBlockOverrideRT.set(null); // CraftBukkit // Folia - region threading
++        // Lands start - sleep inactive sculk blocks
++        if (entity.catalystListener.getSculkSpreader().getCursors().isEmpty()) {
++            entity.lithium$startSleeping();
++        }
++        // Lands end - sleep inactive sculk blocks
+     }
+ 
+     @Override
+diff --git a/net/minecraft/world/level/block/entity/SculkSensorBlockEntity.java b/net/minecraft/world/level/block/entity/SculkSensorBlockEntity.java
+index 7903289b01c652226b58d1f22f25cfabcbb10274..f2c535a95d770bc73cf2a536f473b91775ed3a05 100644
+--- a/net/minecraft/world/level/block/entity/SculkSensorBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/SculkSensorBlockEntity.java
+@@ -15,7 +15,33 @@ import net.minecraft.world.level.storage.ValueInput;
+ import net.minecraft.world.level.storage.ValueOutput;
+ import org.jspecify.annotations.Nullable;
+ 
+-public class SculkSensorBlockEntity extends BlockEntity implements GameEventListener.Provider<VibrationSystem.Listener>, VibrationSystem {
++public class SculkSensorBlockEntity extends BlockEntity implements GameEventListener.Provider<VibrationSystem.Listener>, VibrationSystem, io.canvasmc.canvas.world.block.SleepingBlockEntity { // Lands - sleep inactive sculk blocks
++    // Lands start - sleep inactive sculk blocks
++    private net.minecraft.world.level.chunk.LevelChunk.@org.jspecify.annotations.Nullable RebindableTickingBlockEntityWrapper tickWrapper = null;
++    private @org.jspecify.annotations.Nullable TickingBlockEntity sleepingTicker = null;
++
++    @Override
++    public net.minecraft.world.level.chunk.LevelChunk.@org.jspecify.annotations.Nullable RebindableTickingBlockEntityWrapper lithium$getTickWrapper() {
++        return this.tickWrapper;
++    }
++
++    @Override
++    public void lithium$setTickWrapper(final net.minecraft.world.level.chunk.LevelChunk.@org.jspecify.annotations.Nullable RebindableTickingBlockEntityWrapper tickWrapper) {
++        this.tickWrapper = tickWrapper;
++        this.lithium$setSleepingTicker(null);
++    }
++
++    @Override
++    public @org.jspecify.annotations.Nullable TickingBlockEntity lithium$getSleepingTicker() {
++        return this.sleepingTicker;
++    }
++
++    @Override
++    public void lithium$setSleepingTicker(final @org.jspecify.annotations.Nullable TickingBlockEntity sleepingTicker) {
++        this.sleepingTicker = sleepingTicker;
++    }
++    // Lands end - sleep inactive sculk blocks
++
+     private static final int DEFAULT_LAST_VIBRATION_FREQUENCY = 0;
+     private VibrationSystem.Data vibrationData;
+     private final VibrationSystem.Listener vibrationListener;
+@@ -43,6 +69,7 @@ public class SculkSensorBlockEntity extends BlockEntity implements GameEventList
+         super.loadAdditional(input);
+         this.lastVibrationFrequency = input.getIntOr("last_vibration_frequency", 0);
+         this.vibrationData = input.read("listener", VibrationSystem.Data.CODEC).orElseGet(VibrationSystem.Data::new);
++        this.wakeUpNow(); // Lands - sleep inactive sculk blocks
+         this.rangeOverride = input.getInt(PAPER_LISTENER_RANGE_NBT_KEY).orElse(null); // Paper start - Configurable sculk sensor listener range
+     }
+ 
+diff --git a/net/minecraft/world/level/block/entity/SculkShriekerBlockEntity.java b/net/minecraft/world/level/block/entity/SculkShriekerBlockEntity.java
+index d3a425780867320614e3c2d7bb45f25aed57336e..2008dd3deb0c65c2c5d2624e82cfbac8f363f6d6 100644
+--- a/net/minecraft/world/level/block/entity/SculkShriekerBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/SculkShriekerBlockEntity.java
+@@ -42,7 +42,33 @@ import net.minecraft.world.level.storage.ValueOutput;
+ import net.minecraft.world.phys.Vec3;
+ import org.jspecify.annotations.Nullable;
+ 
+-public class SculkShriekerBlockEntity extends BlockEntity implements GameEventListener.Provider<VibrationSystem.Listener>, VibrationSystem {
++public class SculkShriekerBlockEntity extends BlockEntity implements GameEventListener.Provider<VibrationSystem.Listener>, VibrationSystem, io.canvasmc.canvas.world.block.SleepingBlockEntity { // Lands - sleep inactive sculk blocks
++    // Lands start - sleep inactive sculk blocks
++    private net.minecraft.world.level.chunk.LevelChunk.@org.jspecify.annotations.Nullable RebindableTickingBlockEntityWrapper tickWrapper = null;
++    private @org.jspecify.annotations.Nullable TickingBlockEntity sleepingTicker = null;
++
++    @Override
++    public net.minecraft.world.level.chunk.LevelChunk.@org.jspecify.annotations.Nullable RebindableTickingBlockEntityWrapper lithium$getTickWrapper() {
++        return this.tickWrapper;
++    }
++
++    @Override
++    public void lithium$setTickWrapper(final net.minecraft.world.level.chunk.LevelChunk.@org.jspecify.annotations.Nullable RebindableTickingBlockEntityWrapper tickWrapper) {
++        this.tickWrapper = tickWrapper;
++        this.lithium$setSleepingTicker(null);
++    }
++
++    @Override
++    public @org.jspecify.annotations.Nullable TickingBlockEntity lithium$getSleepingTicker() {
++        return this.sleepingTicker;
++    }
++
++    @Override
++    public void lithium$setSleepingTicker(final @org.jspecify.annotations.Nullable TickingBlockEntity sleepingTicker) {
++        this.sleepingTicker = sleepingTicker;
++    }
++    // Lands end - sleep inactive sculk blocks
++
+     private static final int WARNING_SOUND_RADIUS = 10;
+     private static final int WARDEN_SPAWN_ATTEMPTS = 20;
+     private static final int WARDEN_SPAWN_RANGE_XZ = 5;
+@@ -80,6 +106,7 @@ public class SculkShriekerBlockEntity extends BlockEntity implements GameEventLi
+         super.loadAdditional(input);
+         this.warningLevel = input.getIntOr("warning_level", 0);
+         this.vibrationData = input.read("listener", VibrationSystem.Data.CODEC).orElseGet(VibrationSystem.Data::new);
++        this.wakeUpNow(); // Lands - sleep inactive sculk blocks
+     }
+ 
+     @Override
+diff --git a/net/minecraft/world/level/gameevent/vibrations/VibrationSelector.java b/net/minecraft/world/level/gameevent/vibrations/VibrationSelector.java
+index 532d5e26c45836b665679f2cf2a8c629f19d6b85..27a851033c8d2ed9546b29d8932e9068e6f3b592 100644
+--- a/net/minecraft/world/level/gameevent/vibrations/VibrationSelector.java
++++ b/net/minecraft/world/level/gameevent/vibrations/VibrationSelector.java
+@@ -53,6 +53,12 @@ public class VibrationSelector {
+         }
+     }
+ 
++    // Lands start - sleep inactive sculk blocks
++    public boolean lands$isEmpty() {
++        return this.currentVibrationData.isEmpty();
++    }
++    // Lands end - sleep inactive sculk blocks
++
+     public void startOver() {
+         this.currentVibrationData = Optional.empty();
+     }
+diff --git a/net/minecraft/world/level/gameevent/vibrations/VibrationSystem.java b/net/minecraft/world/level/gameevent/vibrations/VibrationSystem.java
+index 7364d6ae99772912bf353f7a004dd26f00fa80ae..1e05aad33de2cbc741cfd5183b2e547c75fcadb5 100644
+--- a/net/minecraft/world/level/gameevent/vibrations/VibrationSystem.java
++++ b/net/minecraft/world/level/gameevent/vibrations/VibrationSystem.java
+@@ -169,6 +169,12 @@ public interface VibrationSystem {
+             this.currentVibration = currentVibration;
+         }
+ 
++        // Lands start - sleep inactive sculk blocks
++        public boolean lands$isInactive() {
++            return this.currentVibration == null && this.selectionStrategy.lands$isEmpty();
++        }
++        // Lands end - sleep inactive sculk blocks
++
+         public int getTravelTimeInTicks() {
+             return this.travelTimeInTicks;
+         }
+@@ -261,6 +267,11 @@ public interface VibrationSystem {
+             final Vec3 dest
+         ) {
+             data.selectionStrategy.addCandidate(new VibrationInfo(event, (float)origin.distanceTo(dest), origin, context.sourceEntity()), level.getGameTime());
++            // Lands start - sleep inactive sculk blocks
++            if (this.system instanceof io.canvasmc.canvas.world.block.SleepingBlockEntity sleeping) {
++                sleeping.wakeUpNow();
++            }
++            // Lands end - sleep inactive sculk blocks
+         }
+ 
+         public static float distanceBetweenInBlocks(final BlockPos origin, final BlockPos dest) {

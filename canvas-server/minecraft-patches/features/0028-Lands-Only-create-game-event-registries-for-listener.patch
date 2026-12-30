@@ -1,0 +1,91 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Wed, 30 Dec 2026 01:56:50 +0000
+Subject: [PATCH] Lands - Only create game event registries for listeners
+
+
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+index cd5b3f14ee4c05c47cca0b170bcd5c3397735b3b..6d731d245e5173fd6f667cf0d31669155c258499 100644
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -93,7 +93,7 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+     private final ServerLevel level; // CraftBukkit - type
+     private @Nullable Supplier<FullChunkStatus> fullStatus;
+     private LevelChunk.@Nullable PostLoadProcessor postLoad;
+-    private final Int2ObjectMap<GameEventListenerRegistry> gameEventListenerRegistrySections;
++    private @Nullable Int2ObjectMap<GameEventListenerRegistry> gameEventListenerRegistrySections; // Lands - only create game event registries for listeners
+     private final LevelChunkTicks<Block> blockTicks;
+     private final LevelChunkTicks<Fluid> fluidTicks;
+     private LevelChunk.UnsavedListener unsavedListener = chunkPos -> {};
+@@ -172,7 +172,7 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+     ) {
+         super(pos, upgradeData, level, PalettedContainerFactory.create(net.minecraft.server.MinecraftServer.getServer().registryAccess()), inhabitedTime, sections, blendingData); // Paper - Anti-Xray - The world isn't ready yet, use server singleton for registry
+         this.level = (ServerLevel) level; // CraftBukkit - type
+-        this.gameEventListenerRegistrySections = new Int2ObjectOpenHashMap<>();
++        // Lands - only create game event registries for listeners
+ 
+         for (Heightmap.Types type : ChunkStatus.FULL.heightmapsAfter()) {
+             this.heightmaps.put(type, new Heightmap(this, type));
+@@ -272,12 +272,24 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+ 
+     @Override
+     public GameEventListenerRegistry getListenerRegistry(final int section) {
++        // Lands start - only create game event registries for listeners
++        if (this.gameEventListenerRegistrySections == null && this.level instanceof ServerLevel) {
++            this.gameEventListenerRegistrySections = new Int2ObjectOpenHashMap<>(4);
++        }
++        // Lands end - only create game event registries for listeners
+         return this.level instanceof ServerLevel serverLevel
+             ? this.gameEventListenerRegistrySections
+                 .computeIfAbsent(section, key -> new EuclideanGameEventListenerRegistry(serverLevel, section, this::removeGameEventListenerRegistry))
+             : super.getListenerRegistry(section);
+     }
+ 
++    // Lands start - only create game event registries for listeners
++    public @Nullable GameEventListenerRegistry lands$getListenerRegistryIfPresent(final int section) {
++        final Int2ObjectMap<GameEventListenerRegistry> registries = this.gameEventListenerRegistrySections;
++        return registries == null ? null : registries.get(section);
++    }
++    // Lands end - only create game event registries for listeners
++
+     // Paper start - Perf: Reduce instructions and provide final method
+     @Override
+     public BlockState getBlockState(final int x, final int y, final int z) {
+@@ -625,7 +637,14 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+     }
+ 
+     private void removeGameEventListenerRegistry(final int sectionY) {
+-        this.gameEventListenerRegistrySections.remove(sectionY);
++        // Lands start - only create game event registries for listeners
++        if (this.gameEventListenerRegistrySections != null) {
++            this.gameEventListenerRegistrySections.remove(sectionY);
++            if (this.gameEventListenerRegistrySections.isEmpty()) {
++                this.gameEventListenerRegistrySections = null;
++            }
++        }
++        // Lands end - only create game event registries for listeners
+     }
+ 
+     private void removeBlockEntityTicker(final BlockPos pos) {
+diff --git a/net/minecraft/world/level/gameevent/GameEventDispatcher.java b/net/minecraft/world/level/gameevent/GameEventDispatcher.java
+index ae5983e5a173145c44b62f9fb6bb9a0c31924b00..27898151b91fd24f69904b78e219d000881a4478 100644
+--- a/net/minecraft/world/level/gameevent/GameEventDispatcher.java
++++ b/net/minecraft/world/level/gameevent/GameEventDispatcher.java
+@@ -55,7 +55,16 @@ public class GameEventDispatcher {
+                 }
+                 // Folia end - thread check game events
+                 ChunkAccess chunk = this.level.getChunkIfLoadedImmediately(chunkX, chunkZ); // Paper - Use getChunkIfLoadedImmediately
+-                if (chunk != null) {
++                // Lands start - only create game event registries for listeners
++                if (chunk instanceof net.minecraft.world.level.chunk.LevelChunk levelChunk) {
++                    for (int section = sectionMinY; section <= sectionMaxY; section++) {
++                        final GameEventListenerRegistry registry = levelChunk.lands$getListenerRegistryIfPresent(section);
++                        if (registry != null) {
++                            applicable |= registry.visitInRangeListeners(gameEvent, position, context, visitListeners);
++                        }
++                    }
++                } else if (chunk != null) {
++                    // Lands end - only create game event registries for listeners
+                     for (int section = sectionMinY; section <= sectionMaxY; section++) {
+                         applicable |= chunk.getListenerRegistry(section).visitInRangeListeners(gameEvent, position, context, visitListeners);
+                     }

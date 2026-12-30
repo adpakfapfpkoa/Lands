@@ -31,3 +31,6 @@ Test the result before using it:
 
 - Rail updates (`io.lands.rail`): [RailOptimization](https://github.com/EasterGhost/RailOptimization) by EasterGhost,
   originally by FxMorin, GPL-3.0
+- Sleeping sculk blocks, game event registries, raids, useless sensors and behaviors, long jumps, and several smaller
+  optimizations (`io.lands.lithium` and patches): [Lithium](https://github.com/CaffeineMC/lithium) by CaffeineMC,
+  LGPL-3.0. Only parts which Canvas and Paper don't have already, and which work with region threading, are included.

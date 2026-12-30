@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Wed, 30 Dec 2026 01:56:50 +0000
+Subject: [PATCH] Lands - Choose long jumps faster
+
+
+diff --git a/net/minecraft/world/entity/ai/behavior/LongJumpToRandomPos.java b/net/minecraft/world/entity/ai/behavior/LongJumpToRandomPos.java
+index 250df9f734ccf3df66cc33525d319e56b05f51d4..eccbc7538b0e0f52432f791024b1a6379ac43ce0 100644
+--- a/net/minecraft/world/entity/ai/behavior/LongJumpToRandomPos.java
++++ b/net/minecraft/world/entity/ai/behavior/LongJumpToRandomPos.java
+@@ -126,6 +126,12 @@ public class LongJumpToRandomPos<E extends Mob> extends Behavior<E> {
+         this.findJumpTries = FIND_JUMP_TRIES;
+         this.initialPosition = Optional.of(body.position());
+         BlockPos mobPos = body.blockPosition();
++        // Lands start - choose long jumps faster
++        if (this.maxLongJumpWidth < 128 && this.maxLongJumpHeight < 128) {
++            this.jumpCandidates = io.lands.lithium.LongJumpChoiceList.forCenter(mobPos, (byte)this.maxLongJumpWidth, (byte)this.maxLongJumpHeight);
++            return;
++        }
++        // Lands end - choose long jumps faster
+         int mobX = mobPos.getX();
+         int mobY = mobPos.getY();
+         int mobZ = mobPos.getZ();
+@@ -185,6 +191,11 @@ public class LongJumpToRandomPos<E extends Mob> extends Behavior<E> {
+     }
+ 
+     protected Optional<LongJumpToRandomPos.PossibleJump> getJumpCandidate(final ServerLevel level) {
++        // Lands start - choose long jumps faster
++        if (this.jumpCandidates instanceof io.lands.lithium.LongJumpChoiceList choices) {
++            return Optional.ofNullable(choices.removeRandomWeightedByDistanceSq(level.getRandom()));
++        }
++        // Lands end - choose long jumps faster
+         Optional<LongJumpToRandomPos.PossibleJump> randomItem = WeightedRandom.getRandomItem(
+             level.getRandom(), this.jumpCandidates, LongJumpToRandomPos.PossibleJump::weight
+         );
