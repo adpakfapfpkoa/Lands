@@ -1,6 +1,6 @@
 <div align="center">
 
-# ⛰️ LANDS
+<a href="https://github.com/adpakfapfpkoa/Lands"><img src="assets/banner.png" alt="Lands" width="100%"></a>
 
 ### More players. Less lag. Still vanilla.
 
@@ -130,6 +130,6 @@ Licensed under [GPL-3.0](../LICENSE).
 <div align="center">
 <br>
 
-**Build big. Tick fast.** ⛰️
+**Build big. Tick fast.** 🌳
 
 </div>
