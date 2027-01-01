@@ -5,10 +5,10 @@ Subject: [PATCH] Lands - Reduce allocations per sent packet
 
 
 diff --git a/net/minecraft/network/Connection.java b/net/minecraft/network/Connection.java
-index 78e8780d364b05b64e45cedb02ff8ea3f1a90809..db5d531a11d891c7bf0b32ab9322a873c3bc355d 100644
+index 38e035d8bd9b8d66ded46b53a4d71e40a1b76f6b..0001f5bfb12a67f7f783e32a99303d0efea70772 100644
 --- a/net/minecraft/network/Connection.java
 +++ b/net/minecraft/network/Connection.java
-@@ -1161,7 +1161,6 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+@@ -1164,7 +1164,6 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
  
      private static class WrappedConsumer implements Consumer<Connection> {
          private final Consumer<Connection> delegate;
@@ -16,7 +16,7 @@ index 78e8780d364b05b64e45cedb02ff8ea3f1a90809..db5d531a11d891c7bf0b32ab9322a873
  
          private WrappedConsumer(final Consumer<Connection> delegate) {
              this.delegate = delegate;
-@@ -1172,13 +1171,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+@@ -1175,13 +1174,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
              this.delegate.accept(connection);
          }
  
@@ -31,7 +31,7 @@ index 78e8780d364b05b64e45cedb02ff8ea3f1a90809..db5d531a11d891c7bf0b32ab9322a873
      }
  
      // Canvas start - batch queued packet writes
-@@ -1191,11 +1184,24 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+@@ -1194,11 +1187,24 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
      // Canvas end - batch queued packet writes
      private static final class PacketSendAction extends WrappedConsumer {
          private final Packet<?> packet;

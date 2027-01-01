@@ -17,10 +17,10 @@ index dd533953f33aacfc91a8acad6c9a9d601df0bd86..0a833c12354cd7bd8b7240a03ea76445
          // notify clients of the BlockState change
          level.getChunkSource().blockChanged(pos);
 diff --git a/io/papermc/paper/threadedregions/RegionizedWorldData.java b/io/papermc/paper/threadedregions/RegionizedWorldData.java
-index e2b0229548d4a5f687e25ee282f4114a93c89045..fe206737d07e3975e4552eea1c634ceb4662cfe3 100644
+index d21e3b2614850eefd0629d11d808cd5e6b076811..be4b8c8e720cfe63b2c8cd09644eedd06f2f2f57 100644
 --- a/io/papermc/paper/threadedregions/RegionizedWorldData.java
 +++ b/io/papermc/paper/threadedregions/RegionizedWorldData.java
-@@ -474,6 +474,10 @@ public final class RegionizedWorldData {
+@@ -450,6 +450,10 @@ public final class RegionizedWorldData {
      // From Level
      public boolean populating;
      public final CollectingNeighborUpdater neighborUpdater;
