@@ -19,6 +19,15 @@ Test the result before using it:
 ./gradlew createLandsJar
 ```
 
+## Releasing
+
+Push a tag starting with `v`. GitHub then tests and builds the jar, and publishes it as a release.
+
+```bash
+git tag v26.4.1
+git push origin v26.4.1
+```
+
 ## Keeping updates easy
 
 - Put new code in `canvas-server/src/main/java/io/lands`, and only call it from patches. Canvas never changes files there.

@@ -3,6 +3,7 @@ name: Build
 on:
   push:
     branches: [lands]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -29,3 +30,18 @@ jobs:
           path: build/libs/*.jar
           archive: false
           if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '*.jar'
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" *.jar --repo "$GITHUB_REPOSITORY" --notes "Requires Java 25 or newer." --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
