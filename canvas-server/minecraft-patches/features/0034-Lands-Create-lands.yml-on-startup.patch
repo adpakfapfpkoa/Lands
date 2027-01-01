@@ -1,0 +1,18 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Fri, 1 Jan 2027 11:32:35 +0000
+Subject: [PATCH] Lands - Create lands.yml on startup
+
+
+diff --git a/net/minecraft/server/Bootstrap.java b/net/minecraft/server/Bootstrap.java
+index 1d7b61848df8b94060d97857d47b7ae5c9c987dd..f1174a3558055b1cff8c92ae93d6f8fc2ab3afa7 100644
+--- a/net/minecraft/server/Bootstrap.java
++++ b/net/minecraft/server/Bootstrap.java
+@@ -53,6 +53,7 @@ public class Bootstrap {
+             }
+ 
+             io.canvasmc.canvas.GlobalConfiguration.init(); // Canvas - Rebrand - load global configuration
++            io.lands.LandsConfiguration.get(); // Lands - create lands.yml on startup
+             FireBlock.bootStrap();
+             if (EntityType.getKey(EntityTypes.PLAYER) == null) {
+                 throw new IllegalStateException("Failed loading EntityTypes");
