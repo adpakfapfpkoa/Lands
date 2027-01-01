@@ -1,5 +1,10 @@
 // Everything Lands changes in the build. This is a separate file, to not cause conflicts when updating Canvas.
 project(":canvas-server") {
+    // Canvas passes a flag to the tests which only the JetBrains Runtime knows, other JDKs refuse to start with it
+    tasks.withType<Test>().configureEach {
+        jvmArgs("-XX:+IgnoreUnrecognizedVMOptions")
+    }
+
     // copies the jar with the name of this fork, the original task isn't changed
     tasks.register<Copy>("createLandsJar") {
         group = "bundling"

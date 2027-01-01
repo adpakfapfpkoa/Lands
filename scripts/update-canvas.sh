@@ -16,6 +16,20 @@ STATE="$(git rev-parse --absolute-git-dir)/lands-update"
 say() { printf '\n==> %s\n' "$*"; }
 die() { printf '\n%s\n' "$*" >&2; exit 1; }
 gradle() { ./gradlew --console=plain "$@"; }
+# Rebuilding runs git in this repository, which sometimes fails because the index is locked for a moment. Try again then.
+rebuild() {
+  local log attempt status
+  log="$(mktemp)"
+  for attempt in 1 2 3 4 5; do
+    status=0
+    gradle --no-parallel --no-configuration-cache --max-workers=1 "$@" 2>&1 | tee "$log" || status=$?
+    if [ "$status" = 0 ] || [ "$attempt" = 5 ] || ! grep -q "index\.lock': File exists" "$log"; then break; fi
+    say "The git index was locked, trying again"
+    sleep 2
+  done
+  rm -f "$log"
+  return "$status"
+}
 
 # Applying patches creates commits in separate repositories, which fails without an identity. Those don't see the one
 # configured in this repository only, so always pass it.
@@ -100,7 +114,7 @@ conflict() {
 
 compile() {
   say "Rebuilding patches"
-  gradle rebuildAllServerPatches
+  rebuild rebuildAllServerPatches
   echo compile > "$STATE/step"
   say "Compiling"
   gradle :canvas-server:compileJava || die "Lands doesn't compile with the new version of Canvas.
@@ -143,7 +157,7 @@ $(git status --short)"
   done
   if is_repo "$MINECRAFT" && is_repo "$PAPER"; then
     say "Checking for changes which aren't in patches yet"
-    gradle --quiet rebuildAllServerPatches
+    rebuild --quiet rebuildAllServerPatches
     [ -z "$(git status --porcelain)" ] || die "Some commits were not in the patches yet. Those were rebuilt, commit them first:
 $(git status --short)"
   fi
@@ -177,7 +191,7 @@ $(git diff --name-only --diff-filter=U)"
       [ -z "$(git -C "$repo" status --porcelain)" ] || die "There are uncommitted changes in $repo"
       say "Saving the resolved patches"
       # only this one, the other repository may not have all patches applied yet
-      gradle ":canvas-server:$task"
+      rebuild ":canvas-server:$task"
       apply_patches ;;
     compile)
       for repo in "$MINECRAFT" "$PAPER"; do
