@@ -8,6 +8,10 @@ will differ.
 
 ### Added
 
+- **Shared entity activation** (`entity-activation.shared-chunk-scan` in `config/lands.yml`), off by default. Each
+  chunk around players is looked at once, rather than once for each player close to it. The same entities are active.
+- **Choice of the block entity ticker map** (`block-entities.efficient-ticker-map`), on by default. The fastutil map
+  was already used; turning this off goes back to a `HashMap`.
 - **Rewritten random ticking** (`random-ticking.rewritten` in `config/lands.yml`), off by default. Blocks to tick are
   sampled over all tickable blocks of a region, weighted by their number in each section, and a random number is only
   drawn for ticked blocks. Blocks are ticked as often as before on average, but more evenly spread. Rain, snow and

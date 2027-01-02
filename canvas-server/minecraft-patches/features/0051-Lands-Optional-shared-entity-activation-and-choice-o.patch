@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Sat, 2 Jan 2027 18:30:05 +0700
+Subject: [PATCH] Lands - Optional shared entity activation and choice of
+ ticker map
+
+The idea of making entity activation cheaper is from Leaf. Unlike there, the
+areas stay those of vanilla.
+
+diff --git a/io/papermc/paper/entity/activation/ActivationRange.java b/io/papermc/paper/entity/activation/ActivationRange.java
+index ad6cced23f83d2fc85237dd05f544571a09393cd..b9018e779de14aa379507ac191320b93a7e1bf4a 100644
+--- a/io/papermc/paper/entity/activation/ActivationRange.java
++++ b/io/papermc/paper/entity/activation/ActivationRange.java
+@@ -146,6 +146,10 @@ public final class ActivationRange {
+         maxRange = Math.max(maxRange, villagerActivationRange);
+         maxRange = Math.min((world.paperConfig().chunks.simulationDistance.or(world.getServer().getPlayerList().getSimulationDistance()) << 4) - 8, maxRange);
+ 
++        // Lands start - shared entity activation
++        final java.util.List<io.lands.activation.SharedActivation.Area> lands$areas =
++            io.lands.LandsConfiguration.get().sharedEntityActivation() ? new java.util.ArrayList<>() : null;
++        // Lands end - shared entity activation
+         for (final Player player : worldData.getLocalPlayers()) { // Folia & Canvas - region threading
+             player.activatedTick = currentTick; // Folia & Canvas - region threading
+             if (world.paperConfig().entities.activationRange.ignoreSpectators && player.isSpectator()) {
+@@ -164,6 +168,12 @@ public final class ActivationRange {
+             bbByType[ActivationType.FLYING_MONSTER.ordinal()] = player.getBoundingBox().inflate(flyingActivationRange, worldHeight, flyingActivationRange);
+             bbByType[ActivationType.VILLAGER.ordinal()] = player.getBoundingBox().inflate(villagerActivationRange, worldHeight, villagerActivationRange);
+             // Folia end - region threading
++            // Lands start - shared entity activation
++            if (lands$areas != null) {
++                lands$areas.add(new io.lands.activation.SharedActivation.Area(maxBB, bbByType));
++                continue;
++            }
++            // Lands end - shared entity activation
+ 
+             final java.util.List<Entity> entities = new java.util.ArrayList<>();  // Folia - region threading - bypass getEntities thread check, we perform a check on the entities later
+             ((net.minecraft.server.level.ServerLevel)world).moonrise$getEntityLookup().getEntities((Entity)null, maxBB, entities, null); // Folia - region threading - bypass getEntities thread check, we perform a check on the entities later
+@@ -181,6 +191,12 @@ public final class ActivationRange {
+                 ActivationRange.activateEntity(entity, bbByType, currentTick); // Folia & Canvas - region threading
+             }
+         }
++        // Lands start - shared entity activation
++        if (lands$areas != null) {
++            io.lands.activation.SharedActivation.activate((net.minecraft.server.level.ServerLevel) world, lands$areas,
++                world.paperConfig().entities.markers.tick, currentTick);
++        }
++        // Lands end - shared entity activation
+     }
+ 
+     /**
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+index 6d731d245e5173fd6f667cf0d31669155c258499..4c3542fbf75f2d471fa3620d394b420d79890975 100644
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -88,7 +88,8 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+             return "<null>";
+         }
+     };
+-    private final Map<BlockPos, LevelChunk.RebindableTickingBlockEntityWrapper> tickersInLevel = new it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap<>(); // Canvas - optimized collection
++    private final Map<BlockPos, LevelChunk.RebindableTickingBlockEntityWrapper> tickersInLevel = io.lands.LandsConfiguration.get().efficientTickerMap() // Lands - optional ticker map
++        ? new it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap<>() : new java.util.HashMap<>(); // Canvas - optimized collection
+     private boolean loaded;
+     private final ServerLevel level; // CraftBukkit - type
+     private @Nullable Supplier<FullChunkStatus> fullStatus;

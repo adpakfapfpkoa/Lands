@@ -85,6 +85,13 @@ class LandsConfigurationTest {
     }
 
     @Test
+    void dataStructureDefaults() {
+        final LandsConfiguration defaults = LandsConfiguration.read(new YamlConfiguration());
+        assertFalse(defaults.sharedEntityActivation());
+        assertTrue(defaults.efficientTickerMap());
+    }
+
+    @Test
     void writtenFileReadsTheSame() throws InvalidConfigurationException {
         final YamlConfiguration written = new YamlConfiguration();
         written.set("despawn.keep-spawner-mobs", true);

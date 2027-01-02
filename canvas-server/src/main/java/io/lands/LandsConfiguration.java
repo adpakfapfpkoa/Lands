@@ -21,7 +21,8 @@ import org.slf4j.Logger;
  */
 public record LandsConfiguration(boolean railOptimization, Despawn despawn, Merging merging,
                                  BrainActivation brainActivation, Map<String, Integer> updateIntervals,
-                                 boolean skipEdgeChecks, boolean rewrittenRandomTicking) {
+                                 boolean skipEdgeChecks, boolean rewrittenRandomTicking,
+                                 boolean sharedEntityActivation, boolean efficientTickerMap) {
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final File FILE = new File("config", "lands.yml");
@@ -118,12 +119,16 @@ public record LandsConfiguration(boolean railOptimization, Despawn despawn, Merg
             "The server no longer stops sneaking players at ledges itself, and relies on their client for it.");
         final boolean rewrittenRandomTicking = option(config, "random-ticking.rewritten", false,
             "Picks randomly ticked blocks by sampling over all tickable blocks. Blocks are ticked as often on average.");
+        final boolean sharedEntityActivation = option(config, "entity-activation.shared-chunk-scan", false,
+            "Looks at each chunk once when activating entities, instead of once for each player close to it.");
+        final boolean efficientTickerMap = option(config, "block-entities.efficient-ticker-map", true,
+            "Stores the tickers of block entities of each chunk in a fastutil map, instead of a HashMap.");
         return new LandsConfiguration(railOptimization,
             new Despawn(pickedUpItems, dropPickedUpItems, keepSpawnerMobs, structures, namespaces),
             new Merging(mergeItems, mergeOrbs, Math.clamp(radius, 0.5, 8.0), Math.clamp(count, 2, 1000)),
             new BrainActivation(dab, Math.clamp(startDistance, 0.0, 1024.0), Math.clamp(maxInterval, 1, 100),
                 Math.clamp(distanceModifier, 0, 30), excluded), updateIntervals,
-            skipEdgeChecks, rewrittenRandomTicking);
+            skipEdgeChecks, rewrittenRandomTicking, sharedEntityActivation, efficientTickerMap);
     }
 
     private static Map<String, Integer> updateIntervals(final YamlConfiguration config) {

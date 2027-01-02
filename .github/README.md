@@ -174,6 +174,8 @@ The file is created on the first start, and new options are added to it after up
 | `dynamic-brain-activation.excluded` | villager, axolotl, hoglin, zombified_piglin, goat | Mobs which are always ticked |
 | `player-movement.skip-edge-checks` | `false` | The server leaves stopping sneaking players at ledges to their client |
 | `random-ticking.rewritten` | `false` | Picks randomly ticked blocks by weighted sampling, as often as before on average |
+| `entity-activation.shared-chunk-scan` | `false` | Looks at each chunk once when activating entities, useful where players are close together |
+| `block-entities.efficient-ticker-map` | `true` | Stores block entity tickers in a fastutil map |
 | `tracking.update-intervals` | `{}` | Ticks between movement updates by entity type, such as `player: 1`. Others keep the vanilla value |
 
 > [!NOTE]

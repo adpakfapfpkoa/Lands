@@ -19,6 +19,7 @@ You need Java 25 or newer, and Git with a name and email configured.
 |---|---|
 | `canvas-server/src/main/java/io/lands` | Code of Lands. Canvas never changes files there |
 | `io.lands.LandsConfiguration` | Options of `config/lands.yml` |
+| `io.lands.activation` | Shared entity activation |
 | `io.lands.dab` | Dynamic activation of brain |
 | `io.lands.despawn` | Despawn rules |
 | `io.lands.lithium` | Code taken from Lithium |
