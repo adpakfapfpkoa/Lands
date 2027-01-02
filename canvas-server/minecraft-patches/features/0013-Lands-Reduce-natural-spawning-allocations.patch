@@ -24,10 +24,10 @@ index 2f525eaeeffd6b61690abd2c5c0020116dcac051..43503a6fd18171b318a958fac5a447fb
                  return false;
              }
 diff --git a/net/minecraft/world/level/NaturalSpawner.java b/net/minecraft/world/level/NaturalSpawner.java
-index 6a8c99df5769b0f793ab8902fad3d754cd9221a5..6c2bd80eb46a9893f5f417eb0ba8cf7a2de3faf9 100644
+index 3f944bc663e12bd91d2dd244e448130b4ebfed6b..116e9a20d41bdca607e10869ddb317c75a0158f6 100644
 --- a/net/minecraft/world/level/NaturalSpawner.java
 +++ b/net/minecraft/world/level/NaturalSpawner.java
-@@ -234,8 +234,8 @@ public final class NaturalSpawner {
+@@ -237,8 +237,8 @@ public final class NaturalSpawner {
                  canSpawn = state.canSpawnForCategoryLocal(mobCategory, chunk.getPos());
              }
              if (canSpawn) {
@@ -38,7 +38,7 @@ index 6a8c99df5769b0f793ab8902fad3d754cd9221a5..6c2bd80eb46a9893f5f417eb0ba8cf7a
                  // Paper end - Optional per player mob spawns
              }
          }
-@@ -514,6 +514,7 @@ public final class NaturalSpawner {
+@@ -517,6 +517,7 @@ public final class NaturalSpawner {
      ) {
          // Paper start - PreCreatureSpawnEvent
          EntityType<?> type = currentSpawnData.type();
@@ -46,7 +46,7 @@ index 6a8c99df5769b0f793ab8902fad3d754cd9221a5..6c2bd80eb46a9893f5f417eb0ba8cf7a
          com.destroystokyo.paper.event.entity.PreCreatureSpawnEvent event = new com.destroystokyo.paper.event.entity.PreCreatureSpawnEvent(
                  org.bukkit.craftbukkit.util.CraftLocation.toBukkit(pos, level),
                  org.bukkit.craftbukkit.entity.CraftEntityType.minecraftToBukkit(type), org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.NATURAL
-@@ -524,6 +525,7 @@ public final class NaturalSpawner {
+@@ -527,6 +528,7 @@ public final class NaturalSpawner {
              }
              return PreSpawnStatus.CANCELLED;
          }
@@ -54,7 +54,7 @@ index 6a8c99df5769b0f793ab8902fad3d754cd9221a5..6c2bd80eb46a9893f5f417eb0ba8cf7a
          final boolean success = type.getCategory() != MobCategory.MISC
          // Paper end - PreCreatureSpawnEvent
              && (type.canSpawnFarFromPlayer() || !(nearestPlayerDistanceSqr > type.getCategory().getDespawnDistance() * type.getCategory().getDespawnDistance()))
-@@ -748,6 +750,11 @@ public final class NaturalSpawner {
+@@ -751,6 +753,11 @@ public final class NaturalSpawner {
          private double lastCharge;
          public final io.papermc.paper.threadedregions.RegionizedWorldData regionizedWorldData; // Canvas - optimize natural spawning
          public final int[] limits; // Canvas - optimize natural spawning
@@ -66,7 +66,7 @@ index 6a8c99df5769b0f793ab8902fad3d754cd9221a5..6c2bd80eb46a9893f5f417eb0ba8cf7a
  
          private SpawnState(
              final int spawnableChunkCount,
-@@ -762,6 +769,7 @@ public final class NaturalSpawner {
+@@ -765,6 +772,7 @@ public final class NaturalSpawner {
              this.unmodifiableMobCategoryCounts = Object2IntMaps.unmodifiable(mobCategoryCounts);
              this.regionizedWorldData = regionizedWorldData; // Canvas - optimize natural spawning
              this.limits = limits; // Canvas - optimize natural spawning

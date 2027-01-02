@@ -43,10 +43,10 @@ index cb25e740a7620529b5f606237d2b3d134296936f..99fa790873d33b634bfe4ad28279d66c
  
      public static float sqrt(final float x) {
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index 7b171045616e7fb78936a252b497dfe39ff0c77c..be552e5874e85d7d97c7d3e25b115b45ea3bdeac 100644
+index 023afcdcd6e97cb59769ad5efdb9b4cbae14e4dd..a60a6bd2a9a0124b74d316403106b79d0ad9fe53 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
-@@ -6411,20 +6411,40 @@ public abstract class Entity
+@@ -6412,20 +6412,40 @@ public abstract class Entity
  
      private Stream<Entity> getIndirectPassengersStream() {
          if (this.passengers.isEmpty()) { return Stream.of(); } // Paper - Optimize indirect passenger iteration

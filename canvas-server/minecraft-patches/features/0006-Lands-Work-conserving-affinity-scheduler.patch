@@ -152,7 +152,7 @@ index 69448792f4a985af88e21e929180687df1bbbac2..0232035b02f60c6dcf8cc875594f9b92
  
                          // we have time, try and run through the rest of the queue
 diff --git a/io/papermc/paper/threadedregions/TickRegions.java b/io/papermc/paper/threadedregions/TickRegions.java
-index 03caf90fbfb552ef84651b7544d676c3117ad09f..50c2dea69d716d6d141b3a4857f796584fc67a1d 100644
+index 9faec0cd4ee88f473b09dfa27990c1b605400b10..1eeeb5febf8c733ab09e7ac2d7f2d6ab06277063 100644
 --- a/io/papermc/paper/threadedregions/TickRegions.java
 +++ b/io/papermc/paper/threadedregions/TickRegions.java
 @@ -63,12 +63,8 @@ public final class TickRegions implements ThreadedRegionizer.RegionCallbacks<Tic

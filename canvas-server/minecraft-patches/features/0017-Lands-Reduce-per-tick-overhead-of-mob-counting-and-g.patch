@@ -34,7 +34,7 @@ index 5fe0ca450dd9de5badca4d7dd2a68e0612d9a56b..42f9d8de22731ffdd112db56e3d147ed
          for (WrappedGoal goal : this.availableGoals) {
              // Paper start
 diff --git a/net/minecraft/world/level/NaturalSpawner.java b/net/minecraft/world/level/NaturalSpawner.java
-index 6c2bd80eb46a9893f5f417eb0ba8cf7a2de3faf9..e7c90553132a31a6e385f49c39129959a408f2e5 100644
+index 116e9a20d41bdca607e10869ddb317c75a0158f6..d4a18198bc5eb572448158ca820d69d9d3d8d579 100644
 --- a/net/minecraft/world/level/NaturalSpawner.java
 +++ b/net/minecraft/world/level/NaturalSpawner.java
 @@ -102,6 +102,10 @@ public final class NaturalSpawner {

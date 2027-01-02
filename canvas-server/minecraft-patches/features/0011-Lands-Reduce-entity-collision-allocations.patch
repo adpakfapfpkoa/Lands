@@ -5,7 +5,7 @@ Subject: [PATCH] Lands - Reduce entity collision allocations
 
 
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index 21fced038c81d9c85ea460768f076ab52301b994..97d9a54406abcd6f454baef1c8d4a0802c6b98be 100644
+index d7ba739c98a9ad96375f1b041ae730d7cfc6f629..cff32a7b68a7857ad4462c05ebcf45ab2950f128 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
 @@ -1649,7 +1649,7 @@ public abstract class Entity

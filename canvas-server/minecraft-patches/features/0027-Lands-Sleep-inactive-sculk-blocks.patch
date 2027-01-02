@@ -192,7 +192,7 @@ index 7903289b01c652226b58d1f22f25cfabcbb10274..f2c535a95d770bc73cf2a536f473b917
      }
  
 diff --git a/net/minecraft/world/level/block/entity/SculkShriekerBlockEntity.java b/net/minecraft/world/level/block/entity/SculkShriekerBlockEntity.java
-index d3a425780867320614e3c2d7bb45f25aed57336e..2008dd3deb0c65c2c5d2624e82cfbac8f363f6d6 100644
+index 3e1558729660a0bbd82129c49c440847778c8fcb..906a9eb7d7dfc79a6dc2ec29a1949abc2da72361 100644
 --- a/net/minecraft/world/level/block/entity/SculkShriekerBlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/SculkShriekerBlockEntity.java
 @@ -42,7 +42,33 @@ import net.minecraft.world.level.storage.ValueOutput;

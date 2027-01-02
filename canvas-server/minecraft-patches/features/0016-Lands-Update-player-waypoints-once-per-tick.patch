@@ -5,10 +5,10 @@ Subject: [PATCH] Lands - Update player waypoints once per tick
 
 
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index a1dd0abbb9e2eb5d97b49a4f745c8b7c45ba40a2..5bd11871085fa3c575e7cd6c08626beb9f10c9f0 100644
+index 61f1fd630e157d40f74d6f4f2b8347c18e0bf352..43d17fd72485678786f41b43da7c76a2709a1e4b 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
-@@ -1794,6 +1794,25 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -1800,6 +1800,25 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
          // CraftBukkit end
      }
  
@@ -35,7 +35,7 @@ index a1dd0abbb9e2eb5d97b49a4f745c8b7c45ba40a2..5bd11871085fa3c575e7cd6c08626beb
          return this.getAttributeValue(Attributes.WAYPOINT_RECEIVE_RANGE) > 0.0;
      }
 diff --git a/net/minecraft/server/network/ServerGamePacketListenerImpl.java b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
-index e4ce22ab7bd957586ef41d75859e600f05a245bb..c94f5765e0770ed0fcb9e2a4cadccf4c3610576a 100644
+index e2b53f926f29fb27c0963d721d4fef6a1fda5b1f..bd131c73665194859a45a06e6770d6764520dab6 100644
 --- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
 @@ -411,7 +411,11 @@ public class ServerGamePacketListenerImpl
@@ -52,10 +52,10 @@ index e4ce22ab7bd957586ef41d75859e600f05a245bb..c94f5765e0770ed0fcb9e2a4cadccf4c
              this.chatSpamThrottler.tick();
              this.commandSpamThrottler.tick();
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index 97d9a54406abcd6f454baef1c8d4a0802c6b98be..7b171045616e7fb78936a252b497dfe39ff0c77c 100644
+index cff32a7b68a7857ad4462c05ebcf45ab2950f128..023afcdcd6e97cb59769ad5efdb9b4cbae14e4dd 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
-@@ -6793,6 +6793,12 @@ public abstract class Entity
+@@ -6794,6 +6794,12 @@ public abstract class Entity
              }
  
              this.levelCallback.onMove();
