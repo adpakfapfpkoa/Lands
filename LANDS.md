@@ -24,6 +24,7 @@ You need Java 25 or newer, and Git with a name and email configured.
 | `io.lands.lithium` | Code taken from Lithium |
 | `io.lands.merge` | Merging of items and experience orbs in crowded spots |
 | `io.lands.rail` | Rail updates |
+| `io.lands.randomtick` | Rewritten random ticking |
 | `io.lands.tracking` | Update intervals of entities |
 | `canvas-server/src/test/java/io/lands` | Tests of Lands |
 | `canvas-server/minecraft-patches/features`, `paper-patches/features` | Patches of Canvas and Lands |

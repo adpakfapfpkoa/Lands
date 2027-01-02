@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Sat, 2 Jan 2027 18:26:07 +0700
+Subject: [PATCH] Lands - Add rewritten random ticking
+
+Optional, off by default. The code is in io.lands.randomtick.
+
+diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
+index 00f235f5c02e94069843db1ecb54cf29eadb6b5c..1805e5b568733b44cd5d8962c81b02a14cb5fbe0 100644
+--- a/net/minecraft/server/level/ServerChunkCache.java
++++ b/net/minecraft/server/level/ServerChunkCache.java
+@@ -185,6 +185,11 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+                 continue;
+             }
+         }
++        // Lands start - rewritten random ticking
++        if (randomTickSpeed > 0 && io.lands.LandsConfiguration.get().rewrittenRandomTicking()) {
++            io.lands.randomtick.RandomTicking.tick(world, raw, size, randomTickSpeed, worldData.simpleUnsafeLocalRandom);
++        }
++        // Lands end - rewritten random ticking
+     }
+     // Paper end - chunk tick iteration optimisations
+ 
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index fc696e9dc34a619817d1db150dffdd7d43c0e3d8..09aff6e79516d7c9d9ceae310b8d7084167c7960 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -1143,7 +1143,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         }
+         } // Paper - Option to disable ice and snow
+ 
+-        if (tickSpeed > 0) {
++        if (tickSpeed > 0 && !io.lands.LandsConfiguration.get().rewrittenRandomTicking()) { // Lands - rewritten random ticking
+             this.optimiseRandomTick(chunk, tickSpeed, worldData); // Paper - optimise random ticking // Canvas - optimize random tick
+         }
+     }

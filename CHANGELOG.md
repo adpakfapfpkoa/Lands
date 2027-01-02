@@ -8,6 +8,11 @@ will differ.
 
 ### Added
 
+- **Rewritten random ticking** (`random-ticking.rewritten` in `config/lands.yml`), off by default. Blocks to tick are
+  sampled over all tickable blocks of a region, weighted by their number in each section, and a random number is only
+  drawn for ticked blocks. Blocks are ticked as often as before on average, but more evenly spread. Rain, snow and
+  thunder are unchanged. The gain is likely small, as Canvas already skips most of that work. The idea is from
+  [Leaf](https://github.com/Winds-Studio/Leaf).
 - **Skipping edge checks of players** (`player-movement.skip-edge-checks` in `config/lands.yml`), off by default. The
   server no longer stops sneaking players at ledges itself, and relies on their client for it. The gain is likely small,
   as the check only does work while a player sneaks. Ported from [Leaf](https://github.com/Winds-Studio/Leaf).

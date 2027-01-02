@@ -21,7 +21,7 @@ import org.slf4j.Logger;
  */
 public record LandsConfiguration(boolean railOptimization, Despawn despawn, Merging merging,
                                  BrainActivation brainActivation, Map<String, Integer> updateIntervals,
-                                 boolean skipEdgeChecks) {
+                                 boolean skipEdgeChecks, boolean rewrittenRandomTicking) {
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final File FILE = new File("config", "lands.yml");
@@ -116,12 +116,14 @@ public record LandsConfiguration(boolean railOptimization, Despawn despawn, Merg
         final Map<String, Integer> updateIntervals = updateIntervals(config);
         final boolean skipEdgeChecks = option(config, "player-movement.skip-edge-checks", false,
             "The server no longer stops sneaking players at ledges itself, and relies on their client for it.");
+        final boolean rewrittenRandomTicking = option(config, "random-ticking.rewritten", false,
+            "Picks randomly ticked blocks by sampling over all tickable blocks. Blocks are ticked as often on average.");
         return new LandsConfiguration(railOptimization,
             new Despawn(pickedUpItems, dropPickedUpItems, keepSpawnerMobs, structures, namespaces),
             new Merging(mergeItems, mergeOrbs, Math.clamp(radius, 0.5, 8.0), Math.clamp(count, 2, 1000)),
             new BrainActivation(dab, Math.clamp(startDistance, 0.0, 1024.0), Math.clamp(maxInterval, 1, 100),
                 Math.clamp(distanceModifier, 0, 30), excluded), updateIntervals,
-            skipEdgeChecks);
+            skipEdgeChecks, rewrittenRandomTicking);
     }
 
     private static Map<String, Integer> updateIntervals(final YamlConfiguration config) {

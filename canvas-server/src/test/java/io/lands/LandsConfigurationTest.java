@@ -76,6 +76,15 @@ class LandsConfigurationTest {
     }
 
     @Test
+    void rewrittenRandomTickingIsOffByDefault() {
+        assertFalse(LandsConfiguration.read(new YamlConfiguration()).rewrittenRandomTicking());
+
+        final YamlConfiguration written = new YamlConfiguration();
+        written.set("random-ticking.rewritten", true);
+        assertTrue(LandsConfiguration.read(written).rewrittenRandomTicking());
+    }
+
+    @Test
     void writtenFileReadsTheSame() throws InvalidConfigurationException {
         final YamlConfiguration written = new YamlConfiguration();
         written.set("despawn.keep-spawner-mobs", true);
