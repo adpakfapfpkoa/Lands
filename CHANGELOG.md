@@ -8,6 +8,9 @@ will differ.
 
 ### Added
 
+- **Update intervals of entities** (`tracking.update-intervals` in `config/lands.yml`): set by entity type how often
+  movement is sent to players. `player: 1` sends players every tick instead of every second tick, which is smoother and
+  uses more bandwidth. Higher values, such as for items, save bandwidth. Nothing changes without entries.
 - **Dynamic activation of brain** (`dynamic-brain-activation` in `config/lands.yml`), off by default. Brains of mobs far
   from players are ticked less often, by default between every tick within 12 blocks and every 20 ticks far away. Those
   mobs react later. Mobs in water or lava, and the excluded types, are not slowed down. Ported from
@@ -15,6 +18,8 @@ will differ.
 
 ### Performance
 
+- Where the native compression library isn't available, packets are no longer copied before compressing them. Usual
+  Linux servers use the library and aren't affected.
 - Fire immunity is only checked for burning entities, unchanged movement isn't compared again, and vehicle collision
   events are only created if a plugin listens.
 - Entities which don't move horizontally no longer look up the speed factor of the block they are on, and a factor of 1

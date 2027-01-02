@@ -4,9 +4,14 @@ import com.mojang.logging.LogUtils;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.slf4j.Logger;
@@ -15,7 +20,7 @@ import org.slf4j.Logger;
  * Options added by Lands. This is separate from the configuration of Canvas, to not cause conflicts when updating.
  */
 public record LandsConfiguration(boolean railOptimization, Despawn despawn, Merging merging,
-                                 BrainActivation brainActivation) {
+                                 BrainActivation brainActivation, Map<String, Integer> updateIntervals) {
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final File FILE = new File("config", "lands.yml");
@@ -107,11 +112,40 @@ public record LandsConfiguration(boolean railOptimization, Despawn despawn, Merg
             "Mobs which are always ticked every tick.").stream()
             .map(id -> id.indexOf(':') < 0 ? "minecraft:" + id : id)
             .collect(Collectors.toUnmodifiableSet());
+        final Map<String, Integer> updateIntervals = updateIntervals(config);
         return new LandsConfiguration(railOptimization,
             new Despawn(pickedUpItems, dropPickedUpItems, keepSpawnerMobs, structures, namespaces),
             new Merging(mergeItems, mergeOrbs, Math.clamp(radius, 0.5, 8.0), Math.clamp(count, 2, 1000)),
             new BrainActivation(dab, Math.clamp(startDistance, 0.0, 1024.0), Math.clamp(maxInterval, 1, 100),
-                Math.clamp(distanceModifier, 0, 30), excluded));
+                Math.clamp(distanceModifier, 0, 30), excluded), updateIntervals);
+    }
+
+    private static Map<String, Integer> updateIntervals(final YamlConfiguration config) {
+        final String path = "tracking.update-intervals";
+        if (!config.isSet(path)) {
+            config.createSection(path);
+        }
+        config.setComments(path, List.of(
+            "How often, in ticks, movement is sent to players, by entity type. Types which aren't listed keep the vanilla",
+            "value, such as 2 for players, 3 for most mobs and 20 for items. 1 sends every tick, higher values use less",
+            "bandwidth but look less smooth. From 1 to 100. For example:  player: 1"
+        ));
+
+        final Map<String, Integer> intervals = new HashMap<>();
+        final ConfigurationSection section = config.getConfigurationSection(path);
+        if (section == null) {
+            LOGGER.warn("{} in {} must be a list of entity types with ticks", path, FILE);
+            return Map.of();
+        }
+        for (final String key : section.getKeys(false)) {
+            final Identifier id = Identifier.tryParse(key);
+            if (id == null || !BuiltInRegistries.ENTITY_TYPE.containsKey(id) || !section.isInt(key)) {
+                LOGGER.warn("Ignoring {}.{} in {}, it needs an entity type and a number of ticks", path, key, FILE);
+                continue;
+            }
+            intervals.put(id.toString(), Math.clamp(section.getInt(key), 1, 100));
+        }
+        return Map.copyOf(intervals);
     }
 
     private static boolean option(final YamlConfiguration config, final String path, final boolean def, final String comment) {

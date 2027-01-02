@@ -1,6 +1,7 @@
 package io.lands;
 
 import java.util.List;
+import java.util.Map;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.support.environment.Normal;
@@ -46,6 +47,23 @@ class LandsConfigurationTest {
         final LandsConfiguration.BrainActivation changed = LandsConfiguration.read(written).brainActivation();
         assertEquals(1, changed.maxInterval());
         assertTrue(changed.excluded().isEmpty());
+    }
+
+    @Test
+    void updateIntervalsAreCheckedAndKept() throws InvalidConfigurationException {
+        assertTrue(LandsConfiguration.read(new YamlConfiguration()).updateIntervals().isEmpty());
+
+        final YamlConfiguration written = new YamlConfiguration();
+        written.set("tracking.update-intervals.player", 1);
+        written.set("tracking.update-intervals.minecraft:item", 1000);
+        written.set("tracking.update-intervals.not_an_entity", 5);
+        written.set("tracking.update-intervals.zombie", "often");
+        final Map<String, Integer> expected = Map.of("minecraft:player", 1, "minecraft:item", 100);
+        assertEquals(expected, LandsConfiguration.read(written).updateIntervals());
+
+        final YamlConfiguration reloaded = new YamlConfiguration();
+        reloaded.loadFromString(written.saveToString());
+        assertEquals(expected, LandsConfiguration.read(reloaded).updateIntervals());
     }
 
     @Test

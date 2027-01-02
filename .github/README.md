@@ -170,6 +170,7 @@ The file is created on the first start, and new options are added to it after up
 | `dynamic-brain-activation.max-tick-interval` | `20` | The most ticks between two brain ticks |
 | `dynamic-brain-activation.distance-modifier` | `8` | Interval is the squared distance divided by 2 to this power |
 | `dynamic-brain-activation.excluded` | villager, axolotl, hoglin, zombified_piglin, goat | Mobs which are always ticked |
+| `tracking.update-intervals` | `{}` | Ticks between movement updates by entity type, such as `player: 1`. Others keep the vanilla value |
 
 > [!NOTE]
 > Kept spawner mobs don't count toward the mob cap by default, so they can pile up.

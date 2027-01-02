@@ -1,0 +1,21 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Sat, 2 Jan 2027 18:17:15 +0700
+Subject: [PATCH] Lands - Make entity update intervals configurable
+
+lands.yml can set, by entity type, how often movement is sent to players.
+Without entries the vanilla intervals are used.
+
+diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
+index 2436fca6555431bab5efdf49fafef319fb061794..f43194746aa4fca65319022aada11fed25f3bb32 100644
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -965,7 +965,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+                     throw (IllegalStateException)DevUtil.pauseInIde(new IllegalStateException("Entity is already tracked!"));
+                 }
+ 
+-                UpdateInterval updateInterval = type.hasUpdateInterval() ? UpdateInterval.periodic(type.updateInterval()) : UpdateInterval.NEVER;
++                UpdateInterval updateInterval = type.hasUpdateInterval() ? UpdateInterval.periodic(io.lands.tracking.UpdateIntervals.of(type)) : UpdateInterval.NEVER; // Lands - configurable update intervals
+                 ChunkMap.TrackedEntity trackedEntity = new ChunkMap.TrackedEntity(entity, range, updateInterval, type.trackDeltas());
+                 // this.entityMap.put(entity.getId(), trackedEntity); // Folia - region threading
+                 // Paper start - optimise entity tracker
