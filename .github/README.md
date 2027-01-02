@@ -95,6 +95,7 @@ Lands' own changes to behaviour are:
 | Locator bar updates may arrive up to one tick later | On | Not configurable |
 | Items and experience orbs merge further in crowded spots | Off | Leave the `merging` options off |
 | Spawner mobs are kept | Off | Leave `despawn.keep-spawner-mobs` off |
+| Brains of distant mobs tick less often, so they react later and memories last longer | Off | Leave `dynamic-brain-activation.enabled` off |
 
 ## Installation
 
@@ -164,6 +165,11 @@ The file is created on the first start, and new options are added to it after up
 | `merging.crowded-xp-orbs` | `false` | Experience orbs of any value combine into one where many are piled up |
 | `merging.crowded-radius` | `2.0` | How far to look for a crowd and to merge in it, in blocks |
 | `merging.crowded-count` | `16` | How many items or orbs make a crowd |
+| `dynamic-brain-activation.enabled` | `false` | Brains of mobs far from players are ticked less often |
+| `dynamic-brain-activation.start-distance` | `12.0` | Brains within this many blocks of a player are ticked every tick |
+| `dynamic-brain-activation.max-tick-interval` | `20` | The most ticks between two brain ticks |
+| `dynamic-brain-activation.distance-modifier` | `8` | Interval is the squared distance divided by 2 to this power |
+| `dynamic-brain-activation.excluded` | villager, axolotl, hoglin, zombified_piglin, goat | Mobs which are always ticked |
 
 > [!NOTE]
 > Kept spawner mobs don't count toward the mob cap by default, so they can pile up.

@@ -14,7 +14,8 @@ import org.slf4j.Logger;
 /**
  * Options added by Lands. This is separate from the configuration of Canvas, to not cause conflicts when updating.
  */
-public record LandsConfiguration(boolean railOptimization, Despawn despawn, Merging merging) {
+public record LandsConfiguration(boolean railOptimization, Despawn despawn, Merging merging,
+                                 BrainActivation brainActivation) {
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final File FILE = new File("config", "lands.yml");
@@ -32,6 +33,10 @@ public record LandsConfiguration(boolean railOptimization, Despawn despawn, Merg
     }
 
     public record Merging(boolean items, boolean experienceOrbs, double radius, int count) {
+    }
+
+    public record BrainActivation(boolean enabled, double startDistance, int maxInterval, int distanceModifier,
+                                  Set<String> excluded) {
     }
 
     public static LandsConfiguration get() {
@@ -89,9 +94,24 @@ public record LandsConfiguration(boolean railOptimization, Despawn despawn, Merg
             "How far, in blocks, to look for a crowd and to merge in it. At most 8.");
         final int count = (int) number(config, "merging.crowded-count", 16,
             "How many items, or orbs, within that distance make a crowd. At least 2.");
+        final boolean dab = option(config, "dynamic-brain-activation.enabled", false,
+            "Brains of mobs far from players are ticked less often. Villagers and other brain mobs then react later there.");
+        final double startDistance = number(config, "dynamic-brain-activation.start-distance", 12,
+            "Brains within this many blocks of a player are ticked every tick.");
+        final int maxInterval = (int) number(config, "dynamic-brain-activation.max-tick-interval", 20,
+            "The most ticks between two ticks of a brain. At most 100.");
+        final int distanceModifier = (int) number(config, "dynamic-brain-activation.distance-modifier", 8,
+            "Ticks between brain ticks are the squared distance divided by 2 to this power. Lower slows down sooner.");
+        final Set<String> excluded = list(config, "dynamic-brain-activation.excluded",
+            List.of("villager", "axolotl", "hoglin", "zombified_piglin", "goat"),
+            "Mobs which are always ticked every tick.").stream()
+            .map(id -> id.indexOf(':') < 0 ? "minecraft:" + id : id)
+            .collect(Collectors.toUnmodifiableSet());
         return new LandsConfiguration(railOptimization,
             new Despawn(pickedUpItems, dropPickedUpItems, keepSpawnerMobs, structures, namespaces),
-            new Merging(mergeItems, mergeOrbs, Math.clamp(radius, 0.5, 8.0), Math.clamp(count, 2, 1000)));
+            new Merging(mergeItems, mergeOrbs, Math.clamp(radius, 0.5, 8.0), Math.clamp(count, 2, 1000)),
+            new BrainActivation(dab, Math.clamp(startDistance, 0.0, 1024.0), Math.clamp(maxInterval, 1, 100),
+                Math.clamp(distanceModifier, 0, 30), excluded));
     }
 
     private static boolean option(final YamlConfiguration config, final String path, final boolean def, final String comment) {
@@ -111,8 +131,13 @@ public record LandsConfiguration(boolean railOptimization, Despawn despawn, Merg
     }
 
     private static List<String> list(final YamlConfiguration config, final String path, final String comment) {
+        return list(config, path, List.of(), comment);
+    }
+
+    private static List<String> list(final YamlConfiguration config, final String path, final List<String> def,
+                                     final String comment) {
         if (!config.isSet(path)) {
-            config.set(path, new ArrayList<String>());
+            config.set(path, new ArrayList<>(def));
         }
         config.setComments(path, List.of(comment));
         return config.getStringList(path);

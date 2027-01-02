@@ -19,6 +19,7 @@ You need Java 25 or newer, and Git with a name and email configured.
 |---|---|
 | `canvas-server/src/main/java/io/lands` | Code of Lands. Canvas never changes files there |
 | `io.lands.LandsConfiguration` | Options of `config/lands.yml` |
+| `io.lands.dab` | Dynamic activation of brain |
 | `io.lands.despawn` | Despawn rules |
 | `io.lands.lithium` | Code taken from Lithium |
 | `io.lands.merge` | Merging of items and experience orbs in crowded spots |
@@ -82,3 +83,5 @@ git push origin v26.4.1-3
 - Primitive collections, axis lookups, the order of iterating outwards, and chunk packet allocations:
   [Leaf](https://github.com/Winds-Studio/Leaf) by Winds Studio, which took them from Gale, Lithium (LGPL-3.0) and
   Pluto (GPL-3.0). The headers of Leaf's patches name the original authors
+- Dynamic activation of brain (`io.lands.dab`): [Pufferfish](https://github.com/pufferfish-gg/Pufferfish), GPL-3.0, by
+  way of Leaf

@@ -35,6 +35,20 @@ class LandsConfigurationTest {
     }
 
     @Test
+    void brainActivationIsOffByDefaultAndLimited() {
+        final LandsConfiguration.BrainActivation defaults = LandsConfiguration.read(new YamlConfiguration()).brainActivation();
+        assertFalse(defaults.enabled());
+        assertTrue(defaults.excluded().contains("minecraft:villager"));
+
+        final YamlConfiguration written = new YamlConfiguration();
+        written.set("dynamic-brain-activation.max-tick-interval", 0);
+        written.set("dynamic-brain-activation.excluded", List.of());
+        final LandsConfiguration.BrainActivation changed = LandsConfiguration.read(written).brainActivation();
+        assertEquals(1, changed.maxInterval());
+        assertTrue(changed.excluded().isEmpty());
+    }
+
+    @Test
     void writtenFileReadsTheSame() throws InvalidConfigurationException {
         final YamlConfiguration written = new YamlConfiguration();
         written.set("despawn.keep-spawner-mobs", true);

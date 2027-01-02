@@ -6,8 +6,17 @@ will differ.
 
 ## Unreleased
 
+### Added
+
+- **Dynamic activation of brain** (`dynamic-brain-activation` in `config/lands.yml`), off by default. Brains of mobs far
+  from players are ticked less often, by default between every tick within 12 blocks and every 20 ticks far away. Those
+  mobs react later. Mobs in water or lava, and the excluded types, are not slowed down. Ported from
+  [Leaf](https://github.com/Winds-Studio/Leaf), from Pufferfish.
+
 ### Performance
 
+- Fire immunity is only checked for burning entities, unchanged movement isn't compared again, and vehicle collision
+  events are only created if a plugin listens.
 - Entities which don't move horizontally no longer look up the speed factor of the block they are on, and a factor of 1
   no longer creates a new vector. Ported from [Leaf](https://github.com/Winds-Studio/Leaf), from Gale. The effect on a
   whole server was not measured.

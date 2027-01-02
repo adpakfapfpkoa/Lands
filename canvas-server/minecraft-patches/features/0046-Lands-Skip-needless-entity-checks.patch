@@ -1,0 +1,92 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Sat, 2 Jan 2027 18:12:20 +0700
+Subject: [PATCH] Lands - Skip needless entity checks
+
+Fire immunity is only checked for burning entities, unchanged movement isn't
+compared, and vehicle collision events are only created if a plugin listens.
+
+Ported from Leaf (https://github.com/Winds-Studio/Leaf), from Gale and
+SparklyPaper, GPL-3.0.
+
+diff --git a/net/minecraft/server/level/ServerEntity.java b/net/minecraft/server/level/ServerEntity.java
+index 77e87d4b723c94386d5837b9098346bdb3004ed8..bb07bec8ae4a9978c020fed1635c529f8bcf60f0 100644
+--- a/net/minecraft/server/level/ServerEntity.java
++++ b/net/minecraft/server/level/ServerEntity.java
+@@ -190,7 +190,7 @@ public class ServerEntity {
+ 
+                 if (this.entity.needsSync || this.trackDelta || this.entity instanceof LivingEntity livingEntity && livingEntity.isFallFlying()) {
+                     Vec3 movement = this.entity.getDeltaMovement();
+-                    double diff = movement.distanceToSqr(this.lastSentMovement);
++                    double diff = movement == this.lastSentMovement ? 0.0 : movement.distanceToSqr(this.lastSentMovement); // Lands - unchanged movement
+                     if (diff > 1.0E-7 || diff > 0.0 && movement.lengthSqr() == 0.0) {
+                         this.lastSentMovement = movement;
+                         if (this.entity instanceof AbstractHurtingProjectile projectile) {
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 8ad25ebed2ab23bf234444f3bf395150f9f3df42..68b881d32d807e4a48ad455867d1783ed0dbfa2b 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -3860,8 +3860,10 @@ public abstract class Entity
+     }
+ 
+     public boolean isOnFire() {
+-        boolean isClientSide = this.level() != null && this.level().isClientSide();
+-        return !this.fireImmune() && (this.remainingFireTicks > 0 || isClientSide && this.getSharedFlag(FLAG_ONFIRE));
++        // Lands start - check the ticks before the fire immunity
++        return (this.remainingFireTicks > 0 || this.level() != null && this.level().isClientSide() && this.getSharedFlag(FLAG_ONFIRE))
++            && !this.fireImmune();
++        // Lands end - check the ticks before the fire immunity
+     }
+ 
+     public boolean isPassenger() {
+diff --git a/net/minecraft/world/entity/vehicle/boat/AbstractBoat.java b/net/minecraft/world/entity/vehicle/boat/AbstractBoat.java
+index 8a8f874edaebdbeb284be3ebeee988a90328ff51..77b8c045410396ea48a9282bb2a5d1129280cbce 100644
+--- a/net/minecraft/world/entity/vehicle/boat/AbstractBoat.java
++++ b/net/minecraft/world/entity/vehicle/boat/AbstractBoat.java
+@@ -190,7 +190,7 @@ public abstract class AbstractBoat extends VehicleEntity implements Leashable {
+         if (entity instanceof AbstractBoat) {
+             if (entity.getBoundingBox().minY < this.getBoundingBox().maxY) {
+                 // CraftBukkit start
+-                if (!this.isPassengerOfSameVehicle(entity)) {
++                if (!this.isPassengerOfSameVehicle(entity) && org.bukkit.event.vehicle.VehicleEntityCollisionEvent.getHandlerList().getRegisteredListeners().length != 0) { // Lands - only create the event for listeners
+                     org.bukkit.event.vehicle.VehicleEntityCollisionEvent event = new org.bukkit.event.vehicle.VehicleEntityCollisionEvent(
+                         (org.bukkit.entity.Vehicle) this.getBukkitEntity(),
+                         entity.getBukkitEntity()
+@@ -202,7 +202,7 @@ public abstract class AbstractBoat extends VehicleEntity implements Leashable {
+             }
+         } else if (entity.getBoundingBox().minY <= this.getBoundingBox().minY) {
+             // CraftBukkit start
+-            if (!this.isPassengerOfSameVehicle(entity)) {
++            if (!this.isPassengerOfSameVehicle(entity) && org.bukkit.event.vehicle.VehicleEntityCollisionEvent.getHandlerList().getRegisteredListeners().length != 0) { // Lands - only create the event for listeners
+                 org.bukkit.event.vehicle.VehicleEntityCollisionEvent event = new org.bukkit.event.vehicle.VehicleEntityCollisionEvent(
+                     (org.bukkit.entity.Vehicle) this.getBukkitEntity(),
+                     entity.getBukkitEntity()
+diff --git a/net/minecraft/world/entity/vehicle/minecart/AbstractMinecart.java b/net/minecraft/world/entity/vehicle/minecart/AbstractMinecart.java
+index 95514b001c1ccda1dc25ba6c2daf831f0dcd0997..641d9c45799af5085ef41fdc0eaf68d76b810d81 100644
+--- a/net/minecraft/world/entity/vehicle/minecart/AbstractMinecart.java
++++ b/net/minecraft/world/entity/vehicle/minecart/AbstractMinecart.java
+@@ -199,6 +199,7 @@ public abstract class AbstractMinecart extends VehicleEntity {
+             return false;
+         }
+ 
++        if (!(org.bukkit.event.vehicle.VehicleEntityCollisionEvent.getHandlerList().getRegisteredListeners().length != 0)) return true; // Lands - only create the event for listeners
+         org.bukkit.event.vehicle.VehicleEntityCollisionEvent collisionEvent = new org.bukkit.event.vehicle.VehicleEntityCollisionEvent((org.bukkit.entity.Vehicle) this.getBukkitEntity(), entity.getBukkitEntity());
+         return collisionEvent.callEvent();
+         // Paper end - fix VehicleEntityCollisionEvent not called when colliding with player
+@@ -582,11 +583,11 @@ public abstract class AbstractMinecart extends VehicleEntity {
+                     if (io.papermc.paper.event.entity.EntityCollideWithEntityEvent.getHandlerList().getRegisteredListeners().length != 0 &&
+                             !new io.papermc.paper.event.entity.EntityCollideWithEntityEvent(this.getBukkitEntity(), entity.getBukkitEntity()).callEvent()) return;
+ 
+-                    org.bukkit.event.vehicle.VehicleEntityCollisionEvent collisionEvent = new org.bukkit.event.vehicle.VehicleEntityCollisionEvent(
+-                        (org.bukkit.entity.Vehicle) this.getBukkitEntity(),
+-                        entity.getBukkitEntity()
+-                    );
+-                    if (!collisionEvent.callEvent()) return;
++                    // Lands start - only create the event for listeners
++                    if (org.bukkit.event.vehicle.VehicleEntityCollisionEvent.getHandlerList().getRegisteredListeners().length != 0
++                        && !new org.bukkit.event.vehicle.VehicleEntityCollisionEvent(
++                            (org.bukkit.entity.Vehicle) this.getBukkitEntity(), entity.getBukkitEntity()).callEvent()) return;
++                    // Lands end - only create the event for listeners
+                     // Paper end - Collision Events
+                     double xa = entity.getX() - this.getX();
+                     double za = entity.getZ() - this.getZ();
