@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Sat, 2 Jan 2027 18:06:55 +0700
+Subject: [PATCH] Lands - Skip the block speed factor when it changes nothing
+
+It isn't looked up without horizontal movement, and a factor of 1 no longer
+creates a new vector.
+
+Ported from Leaf (https://github.com/Winds-Studio/Leaf), from Gale, GPL-3.0.
+Unlike there, only exact values are skipped.
+
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index b4dc3e89efaae1bb85a45989f9a235fddd6b573a..8ad25ebed2ab23bf234444f3bf395150f9f3df42 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -1355,8 +1355,15 @@ public abstract class Entity
+                 }
+             }
+ 
+-            float blockSpeedFactor = this.getBlockSpeedFactor();
+-            this.setDeltaMovement(this.getDeltaMovement().multiply(blockSpeedFactor, 1.0, blockSpeedFactor));
++            // Lands start - skip block speed factor if it changes nothing
++            final Vec3 lands$delta = this.getDeltaMovement();
++            if (lands$delta.x != 0.0 || lands$delta.z != 0.0) {
++                float blockSpeedFactor = this.getBlockSpeedFactor();
++                if (blockSpeedFactor != 1.0F) {
++                    this.setDeltaMovement(lands$delta.multiply(blockSpeedFactor, 1.0, blockSpeedFactor));
++                }
++            }
++            // Lands end - skip block speed factor if it changes nothing
+         }
+     }
+ 

@@ -4,6 +4,14 @@ All notable changes of Lands. Releases are named after the Minecraft version, wi
 the same version. Performance figures come from benchmarks with bots and synthetic worlds, so results on your server
 will differ.
 
+## Unreleased
+
+### Performance
+
+- Entities which don't move horizontally no longer look up the speed factor of the block they are on, and a factor of 1
+  no longer creates a new vector. Ported from [Leaf](https://github.com/Winds-Studio/Leaf), from Gale. The effect on a
+  whole server was not measured.
+
 ## v26.4.1-3 - 2027-01-02
 
 A small performance release. There are no new options and no intended changes to gameplay, and you don't need to change
