@@ -67,6 +67,15 @@ class LandsConfigurationTest {
     }
 
     @Test
+    void edgeChecksAreOnlySkippedIfEnabled() {
+        assertFalse(LandsConfiguration.read(new YamlConfiguration()).skipEdgeChecks());
+
+        final YamlConfiguration written = new YamlConfiguration();
+        written.set("player-movement.skip-edge-checks", true);
+        assertTrue(LandsConfiguration.read(written).skipEdgeChecks());
+    }
+
+    @Test
     void writtenFileReadsTheSame() throws InvalidConfigurationException {
         final YamlConfiguration written = new YamlConfiguration();
         written.set("despawn.keep-spawner-mobs", true);

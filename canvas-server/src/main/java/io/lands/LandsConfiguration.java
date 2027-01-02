@@ -20,7 +20,8 @@ import org.slf4j.Logger;
  * Options added by Lands. This is separate from the configuration of Canvas, to not cause conflicts when updating.
  */
 public record LandsConfiguration(boolean railOptimization, Despawn despawn, Merging merging,
-                                 BrainActivation brainActivation, Map<String, Integer> updateIntervals) {
+                                 BrainActivation brainActivation, Map<String, Integer> updateIntervals,
+                                 boolean skipEdgeChecks) {
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final File FILE = new File("config", "lands.yml");
@@ -113,11 +114,14 @@ public record LandsConfiguration(boolean railOptimization, Despawn despawn, Merg
             .map(id -> id.indexOf(':') < 0 ? "minecraft:" + id : id)
             .collect(Collectors.toUnmodifiableSet());
         final Map<String, Integer> updateIntervals = updateIntervals(config);
+        final boolean skipEdgeChecks = option(config, "player-movement.skip-edge-checks", false,
+            "The server no longer stops sneaking players at ledges itself, and relies on their client for it.");
         return new LandsConfiguration(railOptimization,
             new Despawn(pickedUpItems, dropPickedUpItems, keepSpawnerMobs, structures, namespaces),
             new Merging(mergeItems, mergeOrbs, Math.clamp(radius, 0.5, 8.0), Math.clamp(count, 2, 1000)),
             new BrainActivation(dab, Math.clamp(startDistance, 0.0, 1024.0), Math.clamp(maxInterval, 1, 100),
-                Math.clamp(distanceModifier, 0, 30), excluded), updateIntervals);
+                Math.clamp(distanceModifier, 0, 30), excluded), updateIntervals,
+            skipEdgeChecks);
     }
 
     private static Map<String, Integer> updateIntervals(final YamlConfiguration config) {

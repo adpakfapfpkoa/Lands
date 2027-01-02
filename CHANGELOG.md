@@ -8,6 +8,9 @@ will differ.
 
 ### Added
 
+- **Skipping edge checks of players** (`player-movement.skip-edge-checks` in `config/lands.yml`), off by default. The
+  server no longer stops sneaking players at ledges itself, and relies on their client for it. The gain is likely small,
+  as the check only does work while a player sneaks. Ported from [Leaf](https://github.com/Winds-Studio/Leaf).
 - **Update intervals of entities** (`tracking.update-intervals` in `config/lands.yml`): set by entity type how often
   movement is sent to players. `player: 1` sends players every tick instead of every second tick, which is smoother and
   uses more bandwidth. Higher values, such as for items, save bandwidth. Nothing changes without entries.
