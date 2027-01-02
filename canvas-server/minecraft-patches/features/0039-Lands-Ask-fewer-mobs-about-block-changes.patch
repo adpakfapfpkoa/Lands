@@ -1,0 +1,99 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Sat, 2 Jan 2027 07:05:54 +0000
+Subject: [PATCH] Lands - Ask fewer mobs about block changes
+
+
+diff --git a/io/papermc/paper/threadedregions/RegionizedWorldData.java b/io/papermc/paper/threadedregions/RegionizedWorldData.java
+index be4b8c8e720cfe63b2c8cd09644eedd06f2f2f57..43c9b69e8d878e87c03e88f53f7aeb89ddd852dd 100644
+--- a/io/papermc/paper/threadedregions/RegionizedWorldData.java
++++ b/io/papermc/paper/threadedregions/RegionizedWorldData.java
+@@ -118,6 +118,7 @@ public final class RegionizedWorldData {
+             for (final Iterator<Mob> iterator = from.navigatingMobs.unsafeIterator(); iterator.hasNext();) {
+                 into.navigatingMobs.add(iterator.next());
+             }
++            into.pathingMobs.invalidate(); // Lands - ask fewer mobs about block changes
+             for (final Entity trackerEntity : from.trackerEntities) {
+                 into.trackerEntities.add(trackerEntity);
+             }
+@@ -404,6 +405,7 @@ public final class RegionizedWorldData {
+     private final ReferenceList<Entity> loadedEntities = new ReferenceList<>(EMPTY_ENTITY_ARRAY);
+     private final IteratorSafeOrderedReferenceSet<Entity> entityTickList = new IteratorSafeOrderedReferenceSet<>();
+     private final IteratorSafeOrderedReferenceSet<Mob> navigatingMobs = new IteratorSafeOrderedReferenceSet<>();
++    public final io.lands.pathfinding.PathingMobs pathingMobs = new io.lands.pathfinding.PathingMobs(); // Lands - ask fewer mobs about block changes
+     public ReferenceList<Entity> trackerEntities = new ReferenceList<>(EMPTY_ENTITY_ARRAY); // Moonrise - entity tracker
+     public boolean iteratingTrackerEntities = false; // Moonrise - entity tracker
+ 
+@@ -797,6 +799,7 @@ public final class RegionizedWorldData {
+             throw new IllegalArgumentException("Entity " + mob + " is not under this region's control");
+         }
+         this.navigatingMobs.add(mob);
++        this.pathingMobs.invalidate(); // Lands - ask fewer mobs about block changes
+     }
+ 
+     public void removeNavigatingMob(final Mob mob) {
+@@ -804,6 +807,7 @@ public final class RegionizedWorldData {
+             throw new IllegalArgumentException("Entity " + mob + " is not under this region's control");
+         }
+         this.navigatingMobs.remove(mob);
++        this.pathingMobs.invalidate(); // Lands - ask fewer mobs about block changes
+     }
+ 
+     public void checkIteratingTrackerEntities() {
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index c734393bb3855795768e2352becf6f7a7ea63371..fc696e9dc34a619817d1db150dffdd7d43c0e3d8 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -1999,8 +1999,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+             List<PathNavigation> navigationsToUpdate = new ObjectArrayList<>();
+ 
+             try { // Paper - catch CME see below why
+-            for (java.util.Iterator<Mob> iterator = regionizedWorldData.getNavigatingMobs(); iterator.hasNext();) { // Folia - region threading
+-                Mob navigatingMob = iterator.next(); // Folia - region threading
++            for (Mob navigatingMob : regionizedWorldData.pathingMobs.of(regionizedWorldData.getNavigatingMobs())) { // Folia - region threading // Lands - ask fewer mobs about block changes
+                 PathNavigation pathNavigation = navigatingMob.getNavigation();
+                 if (pathNavigation.shouldRecomputePath(pos)) {
+                     navigationsToUpdate.add(pathNavigation);
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index a60a6bd2a9a0124b74d316403106b79d0ad9fe53..b4dc3e89efaae1bb85a45989f9a235fddd6b573a 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -3568,6 +3568,7 @@ public abstract class Entity
+             this.setPose(Pose.STANDING);
+             this.vehicle = entityToRide;
+             this.vehicle.addPassenger(this);
++            if (this instanceof Mob) io.lands.pathfinding.PathingMobs.invalidateCurrentRegion(); // Lands - ask fewer mobs about block changes
+             if (sendEventAndTriggers) {
+                 if (!this.hasNullCallback()) this.level().gameEvent(this, GameEvent.ENTITY_MOUNT, this.vehicle.position); // Folia - region threading - do not fire game events for entities not added
+                 entityToRide.getIndirectPassengersStream()
+@@ -4398,6 +4399,7 @@ public abstract class Entity
+                     queue.add(passenger);
+                     newPassengers.add(passenger.root);
+                     passenger.root.vehicle = curr.root;
++                    io.lands.pathfinding.PathingMobs.invalidateCurrentRegion(); // Lands - ask fewer mobs about block changes
+                 }
+ 
+                 curr.root.passengers = ImmutableList.copyOf(newPassengers);
+diff --git a/net/minecraft/world/entity/ai/navigation/PathNavigation.java b/net/minecraft/world/entity/ai/navigation/PathNavigation.java
+index 4ba40e761b263b9ee9fd5f98a9a81af7bc9a35c2..01307d35b2255f8c3718fd15600abc94f0b9a6d5 100644
+--- a/net/minecraft/world/entity/ai/navigation/PathNavigation.java
++++ b/net/minecraft/world/entity/ai/navigation/PathNavigation.java
+@@ -99,8 +99,10 @@ public abstract class PathNavigation {
+         if (this.tick - this.timeLastRecompute <= 20L || !this.canUpdatePath()) { // Folia - region threading
+             this.hasDelayedRecomputation = true;
+         } else if (this.targetPos != null) {
++            final Path previousPath = this.path; // Lands - ask fewer mobs about block changes
+             this.path = null;
+             this.path = this.createPath(this.targetPos, this.reachRange);
++            if (previousPath == null && this.path != null) io.lands.pathfinding.PathingMobs.invalidateCurrentRegion(); // Lands - ask fewer mobs about block changes
+             this.timeLastRecompute = this.tick; // Folia - region threading
+             this.hasDelayedRecomputation = false;
+         }
+@@ -250,6 +252,7 @@ public abstract class PathNavigation {
+ 
+         boolean pathChanged = !newPath.sameAs(this.path);
+         if (pathChanged) {
++            if (this.path == null) io.lands.pathfinding.PathingMobs.invalidateCurrentRegion(); // Lands - ask fewer mobs about block changes
+             this.path = newPath;
+         }
+ 
