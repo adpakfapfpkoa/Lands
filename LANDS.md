@@ -38,6 +38,8 @@ git push origin v26.4.1
 
 ## Credits
 
+- Despawning of mobs which picked up items, and keeping spawner mobs (`io.lands.despawn`):
+  [DespawnTweaks](https://github.com/txnimc/DespawnTweaks) by txnimc, LGPL-3.0, rewritten as server patches
 - Rail updates (`io.lands.rail`): [RailOptimization](https://github.com/EasterGhost/RailOptimization) by EasterGhost,
   originally by FxMorin, GPL-3.0
 - Sleeping sculk blocks, game event registries, raids, useless sensors and behaviors, long jumps, and several smaller

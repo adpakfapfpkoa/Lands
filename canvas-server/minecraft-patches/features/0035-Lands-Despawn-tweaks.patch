@@ -1,0 +1,157 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Sat, 2 Jan 2027 04:36:06 +0000
+Subject: [PATCH] Lands - Despawn tweaks
+
+Mobs which picked up items can still despawn, and spawner mobs can be kept. Based on DespawnTweaks (LGPL-3.0) by txnimc.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+
+diff --git a/net/minecraft/world/entity/ConversionType.java b/net/minecraft/world/entity/ConversionType.java
+index d601b79b01ffb76283f3a1e7f5434ef3ac2bcb35..22e59b9a6c6943c5f53af4219ce7dcf345e7c426 100644
+--- a/net/minecraft/world/entity/ConversionType.java
++++ b/net/minecraft/world/entity/ConversionType.java
+@@ -42,6 +42,7 @@ public enum ConversionType {
+                     if (!itemStack.isEmpty()) {
+                         to.setItemSlot(slot, itemStack.copyAndClear());
+                         to.setDropChance(slot, from.getDropChances().byEquipment(slot));
++                        if (io.lands.despawn.DespawnRules.isPicked(from.landsPickedSlots, slot)) to.landsPickedSlots |= io.lands.despawn.DespawnRules.bit(slot); // Lands - Despawn tweaks
+                     }
+                 }
+             }
+@@ -133,6 +134,7 @@ public enum ConversionType {
+         to.setPortalCooldown(from.getPortalCooldown());
+         to.setSilent(from.isSilent());
+         from.entityTags().forEach(to::addTag);
++        to.landsSpawnerMob = io.lands.despawn.DespawnRules.isSpawnerMob(from); // Lands - Despawn tweaks
+ 
+         for (DataComponentType<?> component : COMPONENTS_TO_COPY) {
+             copyComponent(from, to, component);
+diff --git a/net/minecraft/world/entity/Mob.java b/net/minecraft/world/entity/Mob.java
+index f2a7e857bb9ea97b108c0dff0201c32693706646..c7a786d2c8c40e02d63e9e6ea1349142e218fff6 100644
+--- a/net/minecraft/world/entity/Mob.java
++++ b/net/minecraft/world/entity/Mob.java
+@@ -148,6 +148,11 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
+     private DropChances dropChances = DropChances.DEFAULT;
+     private boolean canPickUpLoot = false;
+     public boolean persistenceRequired = false;
++    // Lands start - Despawn tweaks
++    public int landsPickedSlots; // bits of the slots filled by picking up items
++    public boolean landsSpawnerMob; // spawner mobs which were converted
++    public byte landsSpawnerKeep; // cached result of the structure check
++    // Lands end - Despawn tweaks
+     private final Map<PathType, Float> pathfindingMalus = new EnumMap<>(PathType.class);
+     public Optional<ResourceKey<LootTable>> lootTable = Optional.empty();
+     public long lootTableSeed;
+@@ -465,6 +470,14 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
+         super.addAdditionalSaveData(output);
+         output.putBoolean("CanPickUpLoot", this.canPickUpLoot());
+         output.putBoolean("PersistenceRequired", this.persistenceRequired);
++        // Lands start - Despawn tweaks
++        if (this.landsPickedSlots != 0) {
++            output.putInt("Lands.PickedSlots", this.landsPickedSlots);
++        }
++        if (this.landsSpawnerMob) {
++            output.putBoolean("Lands.SpawnerMob", true);
++        }
++        // Lands end - Despawn tweaks
+         if (!this.dropChances.equals(DropChances.DEFAULT)) {
+             output.store("drop_chances", DropChances.CODEC, this.dropChances);
+         }
+@@ -506,6 +519,10 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
+         }
+         // CraftBukkit end
+         this.dropChances = input.read("drop_chances", DropChances.CODEC).orElse(DropChances.DEFAULT);
++        // Lands start - Despawn tweaks
++        this.landsPickedSlots = input.getIntOr("Lands.PickedSlots", 0);
++        this.landsSpawnerMob = input.getBooleanOr("Lands.SpawnerMob", false);
++        // Lands end - Despawn tweaks
+         this.readLeashData(input);
+         this.homeRadius = input.getIntOr("home_radius", -1);
+         if (this.homeRadius >= 0) {
+@@ -672,7 +689,7 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
+ 
+             ItemStack toEquip = slot.limit(itemStack);
+             this.setItemSlotAndDropWhenKilled(slot, toEquip);
+-            this.persistenceRequired = true;
++            if (!io.lands.despawn.DespawnRules.onPickUp(this, slot)) this.persistenceRequired = true; // Lands - Despawn tweaks
+             return toEquip;
+         } else {
+             return ItemStack.EMPTY;
+@@ -717,6 +734,14 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
+         }
+     }
+ 
++    // Lands start - Despawn tweaks
++    @Override
++    public void onEquipItem(final EquipmentSlot slot, final ItemStack oldStack, final ItemStack stack, final boolean silent) {
++        super.onEquipItem(slot, oldStack, stack, silent);
++        if (oldStack != stack) this.landsPickedSlots &= ~io.lands.despawn.DespawnRules.bit(slot); // something else is in there now
++    }
++    // Lands end - Despawn tweaks
++
+     public void setGuaranteedDrop(final EquipmentSlot slot) {
+         this.dropChances = this.dropChances.withGuaranteedDrop(slot);
+     }
+@@ -807,8 +832,15 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
+     @Override
+     public void checkDespawn() {
+         if (this.level().getDifficulty() == Difficulty.PEACEFUL && this.despawnInPeacefulOverride.toBooleanOrElse(!this.getType().isAllowedInPeaceful())) { // Paper - allow changing despawnInPeaceful
++            io.lands.despawn.DespawnRules.dropPickedItems(this); // Lands - Despawn tweaks
+             this.discard(EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
+         } else {
++            // Lands start - Despawn tweaks
++            if (io.lands.despawn.DespawnRules.keepsFromDespawning(this)) {
++                this.noActionTime = 0;
++                return;
++            }
++            // Lands end - Despawn tweaks
+             boolean isPersistent = this.isPersistenceRequired() || this.requiresCustomPersistence();
+             Entity player = this.level().findNearbyPlayer(this, -1.0, EntitySelector.PLAYER_AFFECTS_SPAWNING); // Paper - Affects Spawning API
+             if (player != null) {
+@@ -822,6 +854,7 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
+                 final double distanceSquared = dxSqr + dzSqr + dySqr;
+                 // Despawn if hard/soft limit is exceeded
+                 if (!isPersistent && despawnRangePair.hard().shouldDespawn(shape, dxSqr, dySqr, dzSqr, dy) && this.removeWhenFarAway(distanceSquared)) {
++                    io.lands.despawn.DespawnRules.dropPickedItems(this); // Lands - Despawn tweaks
+                     this.discard(EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
+                 }
+ 
+@@ -830,6 +863,7 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
+                         && this.noActionTime > 600
+                         && this.random.nextInt(800) == 0
+                         && this.removeWhenFarAway(distanceSquared)) {
++                        io.lands.despawn.DespawnRules.dropPickedItems(this); // Lands - Despawn tweaks
+                         this.discard(EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
+                     }
+                 } else {
+diff --git a/net/minecraft/world/entity/monster/piglin/PiglinAi.java b/net/minecraft/world/entity/monster/piglin/PiglinAi.java
+index e3135eff77f7b258592407995f8dbaf6c2b38dd9..58d5a8640acf8303519b9145f55f629ca5cb9a43 100644
+--- a/net/minecraft/world/entity/monster/piglin/PiglinAi.java
++++ b/net/minecraft/world/entity/monster/piglin/PiglinAi.java
+@@ -339,6 +339,7 @@ public class PiglinAi {
+         ItemStack taken;
+         if (org.bukkit.craftbukkit.event.CraftEventFactory.callEntityPickupItemEvent(body, itemEntity, itemEntity.getItem().is(Items.GOLD_NUGGET) ? 0 : itemEntity.getItem().getCount() - 1).isCancelled()) return; // Paper
+         body.onItemPickup(itemEntity); // Paper - moved from Piglin#pickUpItem - call prior to item entity modification
++        final boolean wasPersistent = body.persistenceRequired; // Lands - Despawn tweaks
+         if (itemEntity.getItem().is(Items.GOLD_NUGGET)) {
+             body.take(itemEntity, itemEntity.getItem().getCount());
+             taken = itemEntity.getItem();
+@@ -351,6 +352,7 @@ public class PiglinAi {
+         if (isLovedItem(taken, body)) { // CraftBukkit - Changes to allow for custom payment in bartering
+             body.getBrain().eraseMemory(MemoryModuleType.TIME_TRYING_TO_REACH_ADMIRE_ITEM);
+             holdInOffhand(level, body, taken);
++            io.lands.despawn.DespawnRules.afterPickUp(body, net.minecraft.world.entity.EquipmentSlot.OFFHAND, wasPersistent); // Lands - Despawn tweaks
+             admireGoldItem(body);
+         } else if (isFood(taken) && !hasEatenRecently(body)) {
+             eat(body);
+@@ -410,7 +412,9 @@ public class PiglinAi {
+                     throwItems(body, Collections.singletonList(mainHandItem));
+                 }
+ 
++                final boolean wasPersistent = body.persistenceRequired; // Lands - Despawn tweaks
+                 body.holdInMainHand(itemStack);
++                io.lands.despawn.DespawnRules.afterPickUp(body, net.minecraft.world.entity.EquipmentSlot.MAINHAND, wasPersistent); // Lands - Despawn tweaks
+             }
+         }
+     }

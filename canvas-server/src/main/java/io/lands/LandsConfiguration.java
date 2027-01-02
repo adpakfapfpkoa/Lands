@@ -3,7 +3,10 @@ package io.lands;
 import com.mojang.logging.LogUtils;
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.slf4j.Logger;
@@ -11,10 +14,22 @@ import org.slf4j.Logger;
 /**
  * Options added by Lands. This is separate from the configuration of Canvas, to not cause conflicts when updating.
  */
-public record LandsConfiguration(boolean railOptimization) {
+public record LandsConfiguration(boolean railOptimization, Despawn despawn) {
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final File FILE = new File("config", "lands.yml");
+
+    public record Despawn(boolean pickedUpItems, boolean dropPickedUpItems, boolean keepSpawnerMobs,
+                          Set<String> structures, Set<String> namespaces) {
+
+        public boolean keepsEverywhere() {
+            return this.structures.isEmpty() && this.namespaces.isEmpty();
+        }
+
+        public boolean isListed(final String namespace, final String id) {
+            return this.namespaces.contains(namespace) || this.structures.contains(id);
+        }
+    }
 
     public static LandsConfiguration get() {
         return Holder.INSTANCE;
@@ -32,12 +47,7 @@ public record LandsConfiguration(boolean railOptimization) {
             }
         }
 
-        if (!config.isSet("rail-optimization")) {
-            config.set("rail-optimization", true);
-        }
-        config.setComments("rail-optimization", List.of(
-            "Updates lines of powered and activator rails at once. Uses vanilla logic if disabled."
-        ));
+        final LandsConfiguration result = read(config);
 
         if (canSave) {
             try {
@@ -46,7 +56,46 @@ public record LandsConfiguration(boolean railOptimization) {
                 LOGGER.error("Failed to save {}", FILE, ex);
             }
         }
-        return new LandsConfiguration(config.getBoolean("rail-optimization", true));
+        return result;
+    }
+
+    /** Reads the options, and adds missing ones with their default value. */
+    static LandsConfiguration read(final YamlConfiguration config) {
+        final boolean railOptimization = option(config, "rail-optimization", true,
+            "Updates lines of powered and activator rails at once. Uses vanilla logic if disabled.");
+        final boolean pickedUpItems = option(config, "despawn.mobs-with-picked-up-items", true,
+            "Mobs which picked up an item can still despawn, unless they have a name. In vanilla they stay forever.");
+        final boolean dropPickedUpItems = option(config, "despawn.drop-picked-up-items", true,
+            "Those mobs drop what they picked up when they despawn, except items with Curse of Vanishing.");
+        final boolean keepSpawnerMobs = option(config, "despawn.keep-spawner-mobs", false,
+            "Mobs from spawners don't despawn. They also don't count toward the mob cap by default, so they can pile up.");
+        final Set<String> structures = list(config, "despawn.keep-spawner-mobs-only-in.structures",
+            "Structure ids, such as minecraft:stronghold.").stream()
+            .map(id -> id.indexOf(':') < 0 ? "minecraft:" + id : id)
+            .collect(Collectors.toUnmodifiableSet());
+        final Set<String> namespaces = Set.copyOf(list(config, "despawn.keep-spawner-mobs-only-in.namespaces",
+            "All structures of these namespaces, such as of a datapack."));
+        config.setComments("despawn.keep-spawner-mobs-only-in", List.of(
+            "Only keeps mobs of spawners in these structures. If both lists are empty, all spawner mobs are kept."
+        ));
+        return new LandsConfiguration(railOptimization,
+            new Despawn(pickedUpItems, dropPickedUpItems, keepSpawnerMobs, structures, namespaces));
+    }
+
+    private static boolean option(final YamlConfiguration config, final String path, final boolean def, final String comment) {
+        if (!config.isSet(path)) {
+            config.set(path, def);
+        }
+        config.setComments(path, List.of(comment));
+        return config.getBoolean(path, def);
+    }
+
+    private static List<String> list(final YamlConfiguration config, final String path, final String comment) {
+        if (!config.isSet(path)) {
+            config.set(path, new ArrayList<String>());
+        }
+        config.setComments(path, List.of(comment));
+        return config.getStringList(path);
     }
 
     private static final class Holder {
