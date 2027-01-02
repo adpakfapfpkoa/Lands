@@ -142,6 +142,11 @@ git config --global user.email "you@example.com"
 | `despawn.keep-spawner-mobs-only-in.structures` | `[]` | Limit that to these structures, such as `minecraft:stronghold` |
 | `despawn.keep-spawner-mobs-only-in.namespaces` | `[]` | Limit that to all structures of these namespaces, such as of a datapack |
 
+| `merging.crowded-items` | `false` | Dropped items merge over a larger distance where many are piled up |
+| `merging.crowded-xp-orbs` | `false` | XP orbs of any value combine into one where many are piled up |
+| `merging.crowded-radius` | `2.0` | How far to look for a crowd and to merge in it, in blocks |
+| `merging.crowded-count` | `16` | How many items or orbs make a crowd |
+
 > [!NOTE]
 > Kept spawner mobs don't count toward the mob cap by default, so they can pile up.
 

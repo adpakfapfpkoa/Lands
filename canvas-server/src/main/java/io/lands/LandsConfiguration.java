@@ -14,7 +14,7 @@ import org.slf4j.Logger;
 /**
  * Options added by Lands. This is separate from the configuration of Canvas, to not cause conflicts when updating.
  */
-public record LandsConfiguration(boolean railOptimization, Despawn despawn) {
+public record LandsConfiguration(boolean railOptimization, Despawn despawn, Merging merging) {
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final File FILE = new File("config", "lands.yml");
@@ -29,6 +29,9 @@ public record LandsConfiguration(boolean railOptimization, Despawn despawn) {
         public boolean isListed(final String namespace, final String id) {
             return this.namespaces.contains(namespace) || this.structures.contains(id);
         }
+    }
+
+    public record Merging(boolean items, boolean experienceOrbs, double radius, int count) {
     }
 
     public static LandsConfiguration get() {
@@ -78,8 +81,17 @@ public record LandsConfiguration(boolean railOptimization, Despawn despawn) {
         config.setComments("despawn.keep-spawner-mobs-only-in", List.of(
             "Only keeps mobs of spawners in these structures. If both lists are empty, all spawner mobs are kept."
         ));
+        final boolean mergeItems = option(config, "merging.crowded-items", false,
+            "Dropped items merge over a larger distance where many are piled up. Stacks stay at their normal size.");
+        final boolean mergeOrbs = option(config, "merging.crowded-xp-orbs", false,
+            "Experience orbs of any value combine into one where many are piled up. Does nothing with fast-orbs of Canvas.");
+        final double radius = number(config, "merging.crowded-radius", 2.0,
+            "How far, in blocks, to look for a crowd and to merge in it. At most 8.");
+        final int count = (int) number(config, "merging.crowded-count", 16,
+            "How many items, or orbs, within that distance make a crowd. At least 2.");
         return new LandsConfiguration(railOptimization,
-            new Despawn(pickedUpItems, dropPickedUpItems, keepSpawnerMobs, structures, namespaces));
+            new Despawn(pickedUpItems, dropPickedUpItems, keepSpawnerMobs, structures, namespaces),
+            new Merging(mergeItems, mergeOrbs, Math.clamp(radius, 0.5, 8.0), Math.clamp(count, 2, 1000)));
     }
 
     private static boolean option(final YamlConfiguration config, final String path, final boolean def, final String comment) {
@@ -88,6 +100,14 @@ public record LandsConfiguration(boolean railOptimization, Despawn despawn) {
         }
         config.setComments(path, List.of(comment));
         return config.getBoolean(path, def);
+    }
+
+    private static double number(final YamlConfiguration config, final String path, final Number def, final String comment) {
+        if (!config.isSet(path)) {
+            config.set(path, def);
+        }
+        config.setComments(path, List.of(comment));
+        return config.getDouble(path, def.doubleValue());
     }
 
     private static List<String> list(final YamlConfiguration config, final String path, final String comment) {

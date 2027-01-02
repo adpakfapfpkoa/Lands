@@ -1,0 +1,73 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Sat, 2 Jan 2027 06:03:09 +0000
+Subject: [PATCH] Lands - Merge items and experience orbs further in crowded
+ spots
+
+
+diff --git a/net/minecraft/world/entity/ExperienceOrb.java b/net/minecraft/world/entity/ExperienceOrb.java
+index bd53992da307884c890693af8f60341d580e5f13..8347bf5ad4e9cacf5dcc51d8d67a11e53b33ac21 100644
+--- a/net/minecraft/world/entity/ExperienceOrb.java
++++ b/net/minecraft/world/entity/ExperienceOrb.java
+@@ -269,6 +269,15 @@ public class ExperienceOrb extends Entity {
+ 
+     private void scanForMerges() {
+         if (this.level() instanceof ServerLevel) {
++            // Lands start - combine orbs of any value in crowded spots
++            if (!this.level().canvasConfig().entities.fastOrbs && io.lands.merge.CrowdedMerging.experienceOrbs(this)) {
++                final double radius = io.lands.merge.CrowdedMerging.radius();
++                for (ExperienceOrb orb : this.level().getEntities(EntityTypeTest.forClass(ExperienceOrb.class), this.getBoundingBox().inflate(radius), other -> other != this && other.isAlive())) {
++                    if (!io.lands.merge.CrowdedMerging.isBlocked(this, orb)) this.landsCombine(orb);
++                }
++                return;
++            }
++            // Lands end - combine orbs of any value in crowded spots
+             for (ExperienceOrb orb : this.level().getEntities(EntityTypeTest.forClass(ExperienceOrb.class), this.getBoundingBox().inflate(level().canvasConfig().entities.fastOrbs ? 0.9 : 0.5), this::canMerge)) { // Canvas - fast orbs
+                 this.merge(orb);
+             }
+@@ -356,6 +365,19 @@ public class ExperienceOrb extends Entity {
+         orb.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.MERGE); // CraftBukkit - add Bukkit remove cause
+     }
+ 
++    // Lands start - combine orbs of any value in crowded spots
++    private void landsCombine(final ExperienceOrb orb) {
++        final int value = io.lands.merge.CrowdedMerging.combinedValue(this.getValue(), this.count, orb.getValue(), orb.count);
++        if (value < 0 || !new com.destroystokyo.paper.event.entity.ExperienceOrbMergeEvent((org.bukkit.entity.ExperienceOrb) this.getBukkitEntity(), (org.bukkit.entity.ExperienceOrb) orb.getBukkitEntity()).callEvent()) {
++            return;
++        }
++        this.setValue(value);
++        this.count = 1;
++        this.age = Math.min(this.age, orb.age);
++        orb.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.MERGE);
++    }
++    // Lands end - combine orbs of any value in crowded spots
++
+     private void setUnderwaterMovement() {
+         Vec3 movement = this.getDeltaMovement();
+         this.setDeltaMovement(movement.x * 0.99F, Math.min(movement.y + 5.0E-4F, 0.06F), movement.z * 0.99F);
+diff --git a/net/minecraft/world/entity/item/ItemEntity.java b/net/minecraft/world/entity/item/ItemEntity.java
+index cf3822f7be9c13b218663c3ef64f0df2f7eafa0d..646ec8098b741266d18143d8df995b7b279e2894 100644
+--- a/net/minecraft/world/entity/item/ItemEntity.java
++++ b/net/minecraft/world/entity/item/ItemEntity.java
+@@ -249,6 +249,10 @@ public class ItemEntity extends Entity implements TraceableEntity {
+     private void mergeWithNeighbours() {
+         if (this.isMergable()) {
+             double radius = this.level().paperConfig().entities.behavior.mergeRadius.item; // Spigot
++            // Lands start - merge further in crowded spots
++            final boolean crowded = io.lands.merge.CrowdedMerging.items(this);
++            if (crowded) radius = Math.max(radius, io.lands.merge.CrowdedMerging.radius());
++            // Lands end - merge further in crowded spots
+             for (ItemEntity entity : this.level()
+                 .getEntitiesOfClass(ItemEntity.class, this.getBoundingBox().inflate(radius, this.level().paperConfig().entities.behavior.onlyMergeItemsHorizontally ? 0 : radius - 0.5D, radius), other -> other != this && other.isMergable())) { // Spigot // Paper - configuration to only merge items horizontally
+                 if (entity.isMergable()) {
+@@ -258,7 +262,9 @@ public class ItemEntity extends Entity implements TraceableEntity {
+                             net.minecraft.world.phys.shapes.CollisionContext.of(this)) == net.minecraft.world.phys.HitResult.Type.BLOCK) {
+                             continue;
+                         }
+-                    }
++                    } else if (crowded && io.lands.merge.CrowdedMerging.isBlocked(this, entity)) { // Lands - merge further in crowded spots
++                        continue; // Lands - merge further in crowded spots
++                    } // Lands - merge further in crowded spots
+                     // Paper end - Fix items merging through walls
+                     this.tryToMerge(entity);
+                     if (!this.isMergable()) { // Canvas - if this isn't mergeable, don't merge - we used to only check for if we are removed, ignoring if we aren't even mergeable ourselves anymore

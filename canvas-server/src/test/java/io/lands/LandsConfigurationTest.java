@@ -23,6 +23,18 @@ class LandsConfigurationTest {
     }
 
     @Test
+    void mergingIsOffByDefaultAndLimited() {
+        final LandsConfiguration.Merging defaults = LandsConfiguration.read(new YamlConfiguration()).merging();
+        assertEquals(new LandsConfiguration.Merging(false, false, 2.0, 16), defaults);
+
+        final YamlConfiguration written = new YamlConfiguration();
+        written.set("merging.crowded-items", true);
+        written.set("merging.crowded-radius", 100);
+        written.set("merging.crowded-count", 0);
+        assertEquals(new LandsConfiguration.Merging(true, false, 8.0, 2), LandsConfiguration.read(written).merging());
+    }
+
+    @Test
     void writtenFileReadsTheSame() throws InvalidConfigurationException {
         final YamlConfiguration written = new YamlConfiguration();
         written.set("despawn.keep-spawner-mobs", true);
