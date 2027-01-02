@@ -38,10 +38,16 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           pattern: '*.jar'
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" *.jar --repo "$GITHUB_REPOSITORY" --notes "Requires Java 25 or newer." --generate-notes
+      - run: |
+          # the section of this version in CHANGELOG.md
+          awk -v version="$GITHUB_REF_NAME" '/^## /{found = ($2 == version); next} found' CHANGELOG.md > notes.md
+          test -s notes.md || { echo "CHANGELOG.md has no section for $GITHUB_REF_NAME"; exit 1; }
+          printf '\nRequires Java 25 or newer.\n' >> notes.md
+          gh release create "$GITHUB_REF_NAME" *.jar --repo "$GITHUB_REPOSITORY" --notes-file notes.md --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

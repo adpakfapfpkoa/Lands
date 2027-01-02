@@ -1,0 +1,109 @@
+# Changelog
+
+All notable changes of Lands. Releases are named after the Minecraft version, with a number added for later releases of
+the same version. Performance figures come from benchmarks with bots and synthetic worlds, so results on your server
+will differ.
+
+## v26.4.1-2 - 2027-01-02
+
+### Before you upgrade
+
+- **Mobs which picked up items can now despawn**, unless they have a name. In vanilla they stay forever. Set
+  `despawn.mobs-with-picked-up-items: false` in `config/lands.yml` to keep the vanilla behaviour.
+- New options are added to your existing `config/lands.yml` on the first start.
+
+### Added
+
+- **Despawn control**, based on [DespawnTweaks](https://github.com/txnimc/DespawnTweaks) by txnimc:
+  - Mobs which picked up items can despawn again, and drop those items when they do, except with Curse of Vanishing.
+  - Optionally, mobs from spawners don't despawn (`despawn.keep-spawner-mobs`, off by default). This can be limited to
+    certain structures or datapack namespaces.
+- **Merging in crowded spots**, off by default:
+  - `merging.crowded-items`: dropped items merge over a larger distance where many are piled up. Stacks keep their
+    normal size, and nothing merges through walls.
+  - `merging.crowded-xp-orbs`: experience orbs of any value combine into one where many are piled up.
+  - `merging.crowded-radius` and `merging.crowded-count` set the distance and what counts as a crowd.
+
+### Performance
+
+- Path nodes are reused between searches. Each search allocates about half as much and takes the same time. The effect
+  on a whole server is small.
+- Parsing identifiers in the `minecraft` namespace allocates half as much.
+- When the shape of a block changes, only mobs which have a path or are riding are asked to recompute it. In a
+  benchmark with redstone machines and 400 mobs this halved the profiled share of that step, but average tick time did
+  not measurably change.
+
+### Upstream
+
+- Updated to the latest Paper.
+- Updated to newer Canvas, which includes:
+  - Faster player list ticking, packet broadcasting and visibility checks
+  - An update of the Folia changes, with fixes and cleanups
+  - Handling of region tick state when regions merge or split
+
+### Documentation
+
+- Rewritten README and developer notes, and added this changelog. Release notes are now taken from it.
+
+## v26.4.1 - 2027-01-01
+
+The first release of Lands, a fork of [CanvasMC](https://github.com/CraftCanvasMC/Canvas) for Minecraft 26.4.1.
+
+### Scheduling
+
+- Idle threads pick up regions which are waiting, and by default half of the CPU cores tick regions.
+
+### Memory
+
+- Block entity layers and ticking block maps are only created when needed.
+- Chunk sections and palettes take less space, and sections with a single value share their data. With 160 players,
+  live heap went from 2130 to 1920 MB.
+- Small reference lists no longer keep an index map.
+- Pathfinding keeps far fewer nodes: 370,000 to 15,000 with 2,400 mobs.
+- Advancement tracking takes less memory per player.
+
+### Mobs and villagers
+
+- Fewer allocations in pathfinding, entity collisions and natural spawning.
+- Less work per tick for mob counting and goals.
+- Villager behaviours which can't start are skipped, and distance and visibility of nearby entities are calculated
+  once. With 16 regions of 150 villagers each, average tick time went down by 21% and memory per villager by about
+  15 KB.
+- Job site competitors are only looked for after something changed, and the search for the nearest point of interest
+  only checks sections in range.
+
+### Networking
+
+- Packet headers are written in place, and fewer objects are created for each sent packet. With 160 players in one
+  region, total CPU use went down by 16%.
+- Locator bar waypoints are updated once per tick, and updates which change nothing are skipped. With 160 players,
+  average tick time went from 8.1 to 6.1 ms and outgoing traffic fell by 37%.
+
+### Blocks
+
+- Lines of powered and activator rails update at once, 5 to 7 times faster, with the same result as vanilla. Ported
+  from [RailOptimization](https://github.com/EasterGhost/RailOptimization) by EasterGhost, originally by FxMorin.
+  Option: `rail-optimization`.
+
+### From Lithium
+
+Parts of [Lithium](https://github.com/CaffeineMC/lithium) which Canvas and Paper don't have already and which work with
+region threading:
+
+- Inactive sculk sensors, shriekers and catalysts sleep.
+- Game event registries are only created where something listens.
+- Raids cache the ominous banner and update the boss bar once per tick.
+- Goats, adult mobs, frogs and nitwits skip sensors and behaviours which can't do anything.
+- Long jumps are chosen faster, and several smaller allocations and lookups are gone.
+
+### Fixed
+
+- Shapeless recipes with exact ingredients are matched correctly.
+
+### Server and tooling
+
+- Renamed to Lands in the console, commands, metrics and jar. `/canvas` still works, and packages, permissions and
+  config files keep their names, so plugins stay compatible.
+- `config/lands.yml` with comments is created on the first start.
+- `scripts/update-canvas.sh` updates to a newer Canvas.
+- GitHub builds and tests every change, and publishes releases for version tags.

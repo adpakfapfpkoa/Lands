@@ -59,12 +59,15 @@ Test the result before using it:
 
 ## Releasing
 
-Push a new tag starting with `v`. GitHub then tests and builds the jar, and publishes it as a release. `v26.4.1` is
-already used, so later releases for the same Minecraft version need another name, such as:
+1. Add a section for the new version to [CHANGELOG.md](CHANGELOG.md), headed `## <tag> - <date>`. It becomes the text
+   of the release, and the release fails without it.
+2. Push the commit, then a new tag starting with `v`. GitHub tests and builds the jar, and publishes it.
+
+Later releases for the same Minecraft version get a number added:
 
 ```bash
-git tag v26.4.1-2
-git push origin v26.4.1-2
+git tag v26.4.1-3
+git push origin v26.4.1-3
 ```
 
 ## Credits
