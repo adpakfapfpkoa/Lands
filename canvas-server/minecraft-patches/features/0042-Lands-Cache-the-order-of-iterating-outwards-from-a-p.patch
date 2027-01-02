@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Sat, 2 Jan 2027 17:58:53 +0700
+Subject: [PATCH] Lands - Cache the order of iterating outwards from a position
+
+Ported from Leaf, from Lithium, LGPL-3.0. Rewritten to be safe to share between
+regions, and only for boxes with a reach of at most 8.
+
+diff --git a/net/minecraft/core/BlockPos.java b/net/minecraft/core/BlockPos.java
+index dd311fc18aece15778cadb25e6804ff73e41d2ee..b17f20dea31ab19c8d7ef2f454c746bb8e85af69 100644
+--- a/net/minecraft/core/BlockPos.java
++++ b/net/minecraft/core/BlockPos.java
+@@ -324,8 +324,19 @@ public class BlockPos extends Vec3i {
+     }
+ 
+     public static Iterable<BlockPos> withinBoxByManhattanDistance(final BlockPos origin, final int reachX, final int reachY, final int reachZ) {
++        // Lands start - cache iteration order
++        if (io.lands.lithium.IterateOutwardsCache.isCached(reachX, reachY, reachZ)) {
++            return io.lands.lithium.IterateOutwardsCache.iterate(origin, reachX, reachY, reachZ);
++        }
++        // Lands end - cache iteration order
++        return manhattanOrdered(origin, reachX, reachY, reachZ, reachX + reachY + reachZ);
++    }
++
++    // Lands start - cache iteration order
++    public static Iterable<BlockPos> lands$uncachedBoxByManhattanDistance(final BlockPos origin, final int reachX, final int reachY, final int reachZ) {
+         return manhattanOrdered(origin, reachX, reachY, reachZ, reachX + reachY + reachZ);
+     }
++    // Lands end - cache iteration order
+ 
+     private static Iterable<BlockPos> manhattanOrdered(final BlockPos origin, final int reachX, final int reachY, final int reachZ, final int maxDepth) {
+         int originX = origin.getX();

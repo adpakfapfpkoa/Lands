@@ -4,6 +4,18 @@ All notable changes of Lands. Releases are named after the Minecraft version, wi
 the same version. Performance figures come from benchmarks with bots and synthetic worlds, so results on your server
 will differ.
 
+## Unreleased
+
+### Performance
+
+Small optimizations ported from [Leaf](https://github.com/Winds-Studio/Leaf). Their effect on a whole server was not
+measured.
+
+- Connection throttle times, local mob cap counts and advancement triggers use primitive or fastutil collections.
+- Lookups of box bounds and axis cycles by axis are more direct.
+- The order of iterating outwards from a position is cached for small boxes.
+- Building chunk packets and running Alternate Current allocate less.
+
 ## v26.4.1-2 - 2027-01-02
 
 ### Before you upgrade

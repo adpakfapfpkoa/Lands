@@ -79,3 +79,6 @@ git push origin v26.4.1-3
 - Sleeping sculk blocks, game event registries, raids, useless sensors and behaviors, long jumps, and several smaller
   optimizations (`io.lands.lithium` and patches): [Lithium](https://github.com/CaffeineMC/lithium) by CaffeineMC,
   LGPL-3.0. Only parts which Canvas and Paper don't have already, and which work with region threading, are included.
+- Primitive collections, axis lookups, the order of iterating outwards, and chunk packet allocations:
+  [Leaf](https://github.com/Winds-Studio/Leaf) by Winds Studio, which took them from Gale, Lithium (LGPL-3.0) and
+  Pluto (GPL-3.0). The headers of Leaf's patches name the original authors
