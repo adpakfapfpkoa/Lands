@@ -4,17 +4,22 @@ All notable changes of Lands. Releases are named after the Minecraft version, wi
 the same version. Performance figures come from benchmarks with bots and synthetic worlds, so results on your server
 will differ.
 
-## Unreleased
+## v26.4.1-3 - 2027-01-02
+
+A small performance release. There are no new options and no intended changes to gameplay, and you don't need to change
+anything to upgrade.
 
 ### Performance
 
 Small optimizations ported from [Leaf](https://github.com/Winds-Studio/Leaf). Their effect on a whole server was not
-measured.
+measured, so don't expect a visible change in TPS or memory.
 
-- Connection throttle times, local mob cap counts and advancement triggers use primitive or fastutil collections.
-- Lookups of box bounds and axis cycles by axis are more direct.
-- The order of iterating outwards from a position is cached for small boxes.
-- Building chunk packets and running Alternate Current allocate less.
+- Building chunk packets creates fewer objects.
+- The Alternate Current redstone implementation, if you use it, no longer copies a list of settings on each use.
+- The order of searching outwards from a position, used for searches around a mob or block, is cached for small areas.
+- Bounding box and axis calculations are more direct.
+- Connection throttle times, local mob cap counts (only used with per-player mob spawning turned off) and advancement
+  triggers are stored in more compact collections.
 
 ## v26.4.1-2 - 2027-01-02
 
