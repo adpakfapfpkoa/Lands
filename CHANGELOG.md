@@ -4,7 +4,17 @@ All notable changes of Lands. Releases are named after the Minecraft version, wi
 the same version. Performance figures come from benchmarks with bots and synthetic worlds, so results on your server
 will differ.
 
-## Unreleased
+## v26.4.1-4 - 2027-01-02
+
+Adds optional performance settings, ported from or inspired by [Leaf](https://github.com/Winds-Studio/Leaf), and a few
+small optimizations.
+
+### Before you upgrade
+
+- You don't need to change anything. The new options which change behaviour are off by default.
+- The new options are added to your existing `config/lands.yml` on the first start. Changes apply after a restart.
+- The new options are covered by automated tests, but weren't tried on a running server with players. Try them on a test
+  server before enabling them.
 
 ### Added
 
