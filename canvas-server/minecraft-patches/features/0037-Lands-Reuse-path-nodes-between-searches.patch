@@ -1,0 +1,142 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lands <lands@localhost>
+Date: Sat, 2 Jan 2027 05:50:14 +0000
+Subject: [PATCH] Lands - Reuse path nodes between searches
+
+
+diff --git a/net/minecraft/world/level/pathfinder/Node.java b/net/minecraft/world/level/pathfinder/Node.java
+index 26444c45f5663dd0cab670bfd737b3776884b40c..094da8c4353630a448f25e3ffc2e7c3a71b8846a 100644
+--- a/net/minecraft/world/level/pathfinder/Node.java
++++ b/net/minecraft/world/level/pathfinder/Node.java
+@@ -11,10 +11,12 @@ import org.jspecify.annotations.Nullable;
+ 
+ public class Node {
+     public static final StreamCodec<ByteBuf, Node> DEBUG_STREAM_CODEC = createDebugStreamCodec(Node::new);
+-    public final int x;
+-    public final int y;
+-    public final int z;
+-    private final int hash;
++    // Lands start - pooled nodes are repositioned
++    public int x;
++    public int y;
++    public int z;
++    private int hash;
++    // Lands end - pooled nodes are repositioned
+     public int heapIdx = -1;
+     public float g;
+     public float h;
+@@ -62,6 +64,25 @@ public class Node {
+         this.hash = createHash(x, y, z);
+     }
+ 
++    // Lands start - node pooling
++    // must leave the node exactly as the constructor would
++    public void landsReset(final int x, final int y, final int z) {
++        this.x = x;
++        this.y = y;
++        this.z = z;
++        this.hash = createHash(x, y, z);
++        this.heapIdx = -1;
++        this.g = 0.0F;
++        this.h = 0.0F;
++        this.f = 0.0F;
++        this.cameFrom = null;
++        this.closed = false;
++        this.walkedDistance = 0.0F;
++        this.costMalus = 0.0F;
++        this.type = PathType.BLOCKED;
++    }
++    // Lands end - node pooling
++
+     public Node cloneAndMove(final int x, final int y, final int z) {
+         Node node = new Node(x, y, z);
+         node.heapIdx = this.heapIdx;
+diff --git a/net/minecraft/world/level/pathfinder/NodeEvaluator.java b/net/minecraft/world/level/pathfinder/NodeEvaluator.java
+index b39f09d0e004fc218e964af15119da314f56d152..77363d286fef8d4f751c3954465155e52e2eb478 100644
+--- a/net/minecraft/world/level/pathfinder/NodeEvaluator.java
++++ b/net/minecraft/world/level/pathfinder/NodeEvaluator.java
+@@ -22,6 +22,7 @@ public abstract class NodeEvaluator {
+     protected boolean canOpenDoors;
+     protected boolean canFloat;
+     protected boolean canWalkOverFences;
++    io.lands.pathfinding.@org.jspecify.annotations.Nullable NodePool landsPool; // Lands - node pooling, set by PathFinder for one search
+ 
+     public void prepare(final PathNavigationRegion level, final Mob entity) {
+         this.currentContext = new PathfindingContext(level, entity);
+@@ -47,7 +48,8 @@ public abstract class NodeEvaluator {
+         final int hash = Node.createHash(x, y, z);
+         Node node = this.nodes.get(hash);
+         if (node == null) {
+-            this.nodes.put(hash, node = new Node(x, y, z));
++            node = this.landsPool != null ? this.landsPool.get(x, y, z) : new Node(x, y, z); // Lands - node pooling
++            this.nodes.put(hash, node);
+         }
+         return node;
+         // Lands end - avoid capturing lambda
+diff --git a/net/minecraft/world/level/pathfinder/PathFinder.java b/net/minecraft/world/level/pathfinder/PathFinder.java
+index 9cb1a71f0feedb929ffac5d24ddbcffff4b4879f..7e25bc4beea15ec45378dc1645d9e0e5835d482a 100644
+--- a/net/minecraft/world/level/pathfinder/PathFinder.java
++++ b/net/minecraft/world/level/pathfinder/PathFinder.java
+@@ -45,6 +45,13 @@ public class PathFinder {
+         final float maxVisitedNodesMultiplier
+     ) {
+         this.openSet.clear();
++        // Lands start - node pooling
++        // debug data keeps the searched nodes, so those searches are not pooled
++        final boolean captureDebug = this.captureDebug.getAsBoolean();
++        final io.lands.pathfinding.NodePool pool = captureDebug ? null : io.lands.pathfinding.NodePool.acquire();
++        this.nodeEvaluator.landsPool = pool;
++        try {
++        // Lands end - node pooling
+         this.nodeEvaluator.prepare(level, entity);
+         Node from = this.nodeEvaluator.getStart();
+         if (from == null) {
+@@ -57,17 +64,38 @@ public class PathFinder {
+             tos.add(new java.util.AbstractMap.SimpleEntry<>(this.nodeEvaluator.getTarget(pos.getX(), pos.getY(), pos.getZ()), pos));
+         }
+         // Paper end - Perf: remove streams and optimize collection
+-        Path path = this.findPath(from, tos, maxPathLength, reachRange, maxVisitedNodesMultiplier);
++        Path path = this.findPath(from, tos, maxPathLength, reachRange, maxVisitedNodesMultiplier, captureDebug); // Lands - node pooling
++        // Lands start - node pooling
++        // the path outlives this search, so it gets its own nodes
++        if (pool != null && path != null) {
++            Node previous = null;
++            for (int i = 0, length = path.getNodeCount(); i < length; i++) {
++                final Node node = path.getNode(i);
++                final Node copy = node.cloneAndMove(node.x, node.y, node.z);
++                copy.cameFrom = previous;
++                path.replaceNode(i, copy);
++                previous = copy;
++            }
++        }
++        // Lands end - node pooling
+         this.nodeEvaluator.done();
+         // Lands start - don't retain nodes until the next path is computed
+         this.openSet.clear();
+         java.util.Arrays.fill(this.neighbors, null);
+         // Lands end - don't retain nodes until the next path is computed
+         return path;
++        // Lands start - node pooling
++        } finally {
++            this.nodeEvaluator.landsPool = null;
++            if (pool != null) {
++                pool.release();
++            }
++        }
++        // Lands end - node pooling
+     }
+ 
+     private @Nullable Path findPath(
+-        final Node from, final List<Map.Entry<Target, BlockPos>> targets, final float maxPathLength, final int reachRange, final float maxVisitedNodesMultiplier // Paper - optimize collection
++        final Node from, final List<Map.Entry<Target, BlockPos>> targets, final float maxPathLength, final int reachRange, final float maxVisitedNodesMultiplier, final boolean captureDebug // Paper - optimize collection // Lands - node pooling
+     ) {
+         //Set<Target> targets = targetMap.keySet(); // Paper - unused
+         from.g = 0.0F;
+@@ -75,7 +103,6 @@ public class PathFinder {
+         from.f = from.h;
+         this.openSet.clear();
+         this.openSet.insert(from);
+-        boolean captureDebug = this.captureDebug.getAsBoolean();
+         Set<Node> closedSet = captureDebug ? new HashSet<>() : Set.of();
+         int count = 0;
+         List<Map.Entry<Target, BlockPos>> reachedTargets = new java.util.ArrayList<>(targets.size()); // Paper - optimize collection
