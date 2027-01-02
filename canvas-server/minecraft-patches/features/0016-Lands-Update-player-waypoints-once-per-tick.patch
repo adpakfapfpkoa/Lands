@@ -35,7 +35,7 @@ index a1dd0abbb9e2eb5d97b49a4f745c8b7c45ba40a2..5bd11871085fa3c575e7cd6c08626beb
          return this.getAttributeValue(Attributes.WAYPOINT_RECEIVE_RANGE) > 0.0;
      }
 diff --git a/net/minecraft/server/network/ServerGamePacketListenerImpl.java b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
-index 1402a4ff1f3d1309dbfd9c936b1f02e92cd55682..988a3c190b85c003dea421abb9329c22357f45ba 100644
+index e4ce22ab7bd957586ef41d75859e600f05a245bb..c94f5765e0770ed0fcb9e2a4cadccf4c3610576a 100644
 --- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
 @@ -411,7 +411,11 @@ public class ServerGamePacketListenerImpl
